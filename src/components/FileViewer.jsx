@@ -76,14 +76,14 @@ const FileViewer = ({
   const [attendanceSaveAlert, setAttendanceSaveAlert] = useState(null);
   const [attendanceDirtyMap, setAttendanceDirtyMap] = useState({});
 
-  const calculateAndSetSheet = () => {
+  const calculateAndSetSheet = async () => {
     const monthlyData = sheets['Monthly Breakdown'];
     if (!monthlyData) return;
 
     const systems = selectedSystems.length === 0 ? [] : selectedSystems;
     const months = selectedMonths.length === 0 ? [] : selectedMonths;
 
-    const updatedCalculatedData = calculateData(
+    const updatedCalculatedData = await calculateData(
       monthlyData,
       systems,
       months,
@@ -181,11 +181,42 @@ const FileViewer = ({
     return new Date(yearNumber, numericMonth, 0).getDate();
   };
 
+  const getMetaYearNumber = (meta) => {
+    if (!meta) return getSelectedYearNumber();
+    const possibleYearValues = [meta.yearName, meta.year, meta.YearName, meta.YearId];
+    for (const value of possibleYearValues) {
+      const parsed = Number(value);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+    return getSelectedYearNumber();
+  };
+
+  const isWeekendDayForMeta = (dayKey, meta) => {
+    if (!meta) return { isWeekend: false, dayType: 'weekday' };
+    const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
+    if (Number.isNaN(dayNumber)) return { isWeekend: false, dayType: 'weekday' };
+    const monthId = Number(meta.monthId);
+    if (Number.isNaN(monthId)) return { isWeekend: false, dayType: 'weekday' };
+    const daysInMonth = getDaysInMonth(monthId);
+    if (dayNumber > daysInMonth) return { isWeekend: false, dayType: 'weekday' };
+    const date = new Date(getMetaYearNumber(meta), monthId - 1, dayNumber);
+    const day = date.getDay();
+    if (day === 0) return { isWeekend: true, dayType: 'sunday' };
+    if (day === 6) return { isWeekend: true, dayType: 'saturday' };
+    return { isWeekend: false, dayType: 'weekday' };
+  };
+
   const isDayEditableForMeta = (dayKey, meta) => {
     if (!meta) return false;
     const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
     if (Number.isNaN(dayNumber)) return false;
-    return dayNumber <= getDaysInMonth(meta.monthId);
+    const monthId = Number(meta.monthId);
+    if (Number.isNaN(monthId)) return false;
+    if (dayNumber > getDaysInMonth(monthId)) return false;
+    const weekendInfo = isWeekendDayForMeta(dayKey, meta);
+    return !weekendInfo.isWeekend;
   };
 
   useEffect(() => {
@@ -258,6 +289,10 @@ const FileViewer = ({
 
   const getAttendanceDisplayValue = (cell, header, meta) => {
     if (isDayColumnHeader(header)) {
+      const weekendInfo = isWeekendDayForMeta(header, meta);
+      if (weekendInfo.isWeekend) {
+        return 'False'; // Always show False for weekends
+      }
       const sourceValue = meta?.attendance?.[header];
       const resolvedValue = sourceValue !== undefined ? sourceValue : cell;
       if (resolvedValue === 1 || resolvedValue === '1' || resolvedValue === true) {
@@ -351,6 +386,7 @@ const FileViewer = ({
         }
 
         const daysPayload = {};
+       
         dayColumnHeaders.forEach((dayKey) => {
           if (!dirtyDayKeys.includes(dayKey)) return;
           const editable = isDayEditableForMeta(dayKey, row);
@@ -358,6 +394,13 @@ const FileViewer = ({
           if (Object.prototype.hasOwnProperty.call(row.attendance || {}, dayKey)) {
             const value = row.attendance[dayKey];
             daysPayload[dayKey] = value === 1 || value === '1' || value === true ? 1 : 0;
+            
+            // Extract day number and construct full date
+            const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
+            if (!isNaN(dayNumber) && dayNumber >= 1 && dayNumber <= 31) {
+              const year = attendanceFilters.year || new Date().getFullYear();
+              
+            }
           }
         });
 
@@ -368,7 +411,8 @@ const FileViewer = ({
         return {
           employeeId: row.employeeId,
           monthId: row.monthId,
-          days: daysPayload
+          days: daysPayload,
+      
         };
       })
       .filter(Boolean);
@@ -401,6 +445,14 @@ const FileViewer = ({
 
       setAttendanceDirtyMap({});
       setAttendanceSaveAlert({ severity: 'success', message: 'Attendance saved successfully.' });
+      
+      // Fetch attendance data after successful save to refresh the data
+      try {
+        await fetchAttendanceData();
+      } catch (fetchError) {
+        console.error('Error fetching attendance data after save:', fetchError);
+        // Don't show error to user since save was successful, just log it
+      }
     } catch (error) {
       setAttendanceSaveAlert({
         severity: 'error',
@@ -690,7 +742,7 @@ const FileViewer = ({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {sheets[activeSheet].slice(1).map((row, rowIndex) => (
+                  {Array.isArray(sheets[activeSheet]) ? sheets[activeSheet].slice(1).map((row, rowIndex) => (
                     <TableRow 
                       key={rowIndex} 
                       hover
@@ -711,14 +763,42 @@ const FileViewer = ({
                         const meta = activeSheet === attendanceSheetName ? attendanceMetaRows[rowIndex] : null;
                         const displayValue = getAttendanceDisplayValue(cell, header, meta);
                         const editableDay = isDayColumn && meta ? isDayEditableForMeta(header, meta) : false;
+                        const weekendInfo = isDayColumn && meta ? isWeekendDayForMeta(header, meta) : { isWeekend: false, dayType: 'weekday' };
+                        
+                        // Get weekend colors
+                        const getWeekendColors = (dayType) => {
+                          if (dayType === 'saturday') {
+                            return {
+                              bgcolor: '#fff3e0', // Light orange background
+                              color: '#e65100',     // Dark orange text
+                              borderColor: '#ffcc80'
+                            };
+                          } else if (dayType === 'sunday') {
+                            return {
+                              bgcolor: '#fce4ec', // Light pink background
+                              color: '#c2185b',     // Dark pink text
+                              borderColor: '#f8bbd9'
+                            };
+                          }
+                          return {
+                            bgcolor: 'transparent',
+                            color: '#616161',
+                            borderColor: 'transparent'
+                          };
+                        };
+                        
+                        const weekendColors = getWeekendColors(weekendInfo.dayType);
                         
                         return (
                           <TableCell 
                             key={cellIndex}
                             sx={{
-                              color: '#616161',
+                              color: weekendColors.color,
                               fontSize: '0.875rem',
-                              minWidth: '120px'
+                              minWidth: '120px',
+                              bgcolor: weekendColors.bgcolor,
+                              border: weekendInfo.isWeekend ? `1px solid ${weekendColors.borderColor}` : '1px solid rgba(224, 224, 224, 1)',
+                              fontWeight: weekendInfo.isWeekend ? 600 : 400
                             }}
                           >
                             {isCountColumn ? (
@@ -746,6 +826,25 @@ const FileViewer = ({
                                 size="small"
                                 disabled={!editableDay}
                                 onClick={() => toggleDayValue(rowIndex, cellIndex, meta, header)}
+                                sx={{
+                                  bgcolor: weekendInfo.isWeekend ? 
+                                    (displayValue === 'True' ? weekendColors.bgcolor : 'white') : 
+                                    (displayValue === 'True' ? 'primary.main' : 'white'),
+                                  color: weekendInfo.isWeekend ? 
+                                    weekendColors.color : 
+                                    (displayValue === 'True' ? 'white' : 'primary.main'),
+                                  borderColor: weekendInfo.isWeekend ? weekendColors.borderColor : 'primary.main',
+                                  '&:hover': {
+                                    bgcolor: weekendInfo.isWeekend ? 
+                                      weekendColors.bgcolor : 
+                                      (displayValue === 'True' ? 'primary.dark' : 'primary.light'),
+                                  },
+                                  '&.Mui-disabled': {
+                                    bgcolor: weekendInfo.isWeekend ? weekendColors.bgcolor : 'grey.100',
+                                    color: weekendInfo.isWeekend ? weekendColors.color : 'grey.500',
+                                    borderColor: weekendInfo.isWeekend ? weekendColors.borderColor : 'grey.300'
+                                  }
+                                }}
                               >
                                 {displayValue}
                               </Button>
@@ -756,7 +855,13 @@ const FileViewer = ({
                         );
                       })}
                     </TableRow>
-                  ))}
+                  )) : (
+                    <TableRow>
+                      <TableCell colSpan={Array.isArray(sheets[activeSheet]) && sheets[activeSheet].length > 0 ? sheets[activeSheet][0].length : 1} align="center">
+                        No data available
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </TableContainer>

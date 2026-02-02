@@ -78,7 +78,6 @@ const FilterControls = ({
             ))}
           </Select>
         </FormControl>
-
         {/* Second Filter: Month */}
         <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
           <InputLabel id="month-select-label">Month</InputLabel>
