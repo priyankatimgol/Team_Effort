@@ -38,16 +38,12 @@ function App() {
   const [monthOptions, setMonthOptions] = useState([]);
   const [yearOptions, setYearOptions] = useState([]);
   const [hasAutoFetchedAttendance, setHasAutoFetchedAttendance] = useState(false);
-  
-  // Redux-like state for employee master data
   const [employeeMasterData, setEmployeeMasterData] = useState([]);
-  
-  // Function to fetch and store employee master data
   const fetchEmployeeMasterData = async () => {
     if (employeeMasterData.length > 0) {
       return employeeMasterData;
     }
-    
+
     try {
       const response = await fetch(`${API_BASE_URL}/employees`, {
         method: 'GET',
@@ -55,7 +51,7 @@ function App() {
           'Content-Type': 'application/json'
         }
       });
-      
+
       const data = await response.json();
       if (data.success && data.employees) {
         setEmployeeMasterData(data.employees);
@@ -64,7 +60,7 @@ function App() {
     } catch (error) {
       console.error('Error fetching employee master data:', error);
     }
-    
+
     return [];
   };
   const [hasRunAttendanceProcedure, setHasRunAttendanceProcedure] = useState(false);
@@ -75,12 +71,9 @@ function App() {
   });
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceError, setAttendanceError] = useState(null);
-  const [attendanceMetaVersion, setAttendanceMetaVersion] = useState(0);
-  
-  // Redux-like state for unique months from Monthly Breakdown
+  const [attendanceMetaVersion, setAttendanceMetaVersion] =useState(0);
   const [monthlyBreakdownMonths, setMonthlyBreakdownMonths] = useState([]);
-  
-  // New states for database integration
+
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -90,21 +83,17 @@ function App() {
     return [ATTENDANCE_SHEET_NAME, ...filtered];
   };
   const updateAttendanceSheet = (data) => {
-    console.log('updateAttendanceSheet called with data:', data);
-    console.log('Data length:', data?.length);
     setAttendanceSheetData(data);
     setSheets(prev => {
       const newSheets = {
-      ...prev,
-      [ATTENDANCE_SHEET_NAME]: data
+        ...prev,
+        [ATTENDANCE_SHEET_NAME]: data
       };
-      console.log('Updated sheets state:', newSheets);
       return newSheets;
     });
     setSheetNames(prev => ensureAttendanceFirst(prev));
   };
 
-  // Fetch employees from database on component mount
   useEffect(() => {
     fetchEmployeesFromDB();
     fetchMonthOptions();
@@ -129,37 +118,7 @@ function App() {
     }
   }, [yearOptions, attendanceFilters.year]);
 
-  // useEffect(() => {
-  //   if (
-  //     !hasAutoFetchedAttendance &&
-  //     attendanceFilters.year &&
-  //     employees.length > 0 &&
-  //     monthOptions.length > 0 &&
-  //     attendanceFilters.employees?.includes('All') &&
-  //     attendanceFilters.months?.includes('All')
-  //   ) {
-  //     const autoFetch = async () => {
-  //       try {
-  //         await fetchAttendanceData();
-  //       } finally {
-  //         setHasAutoFetchedAttendance(true);
-  //       }
-  //     };
-  //     autoFetch();
-  //   }
-  // }, [
-  //   hasAutoFetchedAttendance,
-  //   attendanceFilters.employees,
-  //   attendanceFilters.months,
-  //   attendanceFilters.year,
-  //   employees.length,
-  //   monthOptions.length
-  // ]);
-
-  // NEW: Add effect to sync attendanceSheetData with sheets state
   useEffect(() => {
-    console.log('attendanceSheetData changed:', attendanceSheetData);
-    console.log('attendanceSheetData length:', attendanceSheetData?.length);
     if (attendanceSheetData && attendanceSheetData.length > 0) {
       setSheets(prev => ({
         ...prev,
@@ -180,14 +139,13 @@ function App() {
     setError(null);
     try {
       const response = await fetch(`${API_BASE_URL}/employees`);
-      
+
       if (!response.ok) {
         throw new Error('Failed to fetch employees from database');
       }
-      
+
       const data = await response.json();
       if (data.success && data.employees) {
-        // Extract employee display format from database
         const employeeList = data.employees.map(emp => emp.EmpName);
         setEmployees(employeeList);
       } else {
@@ -195,13 +153,13 @@ function App() {
       }
     } catch (err) {
       setError(err.message);
-      
+
     } finally {
       setLoading(false);
     }
   };
 
- 
+
 
   const fetchMonthOptions = async () => {
     try {
@@ -260,17 +218,10 @@ function App() {
           ? employees
           : attendanceFilters.employees;
 
-      // const selectedMonths = !attendanceFilters.months || attendanceFilters.months.length === 0
-      //   ? availableMonths.length > 0 ? availableMonths : monthOptions.map(m => String(m.MonthID))
-      //   : attendanceFilters.months.includes('All')
-      //     ? availableMonths.length > 0 ? availableMonths : monthOptions.map(m => String(m.MonthID))
-      //     : attendanceFilters.months;
+      const selectedMonths = attendanceFilters.months.includes('All') || attendanceFilters.months.length === 0
+        ? monthOptions.map(m => String(m.MonthID))
+        : attendanceFilters.months;
 
-    const selectedMonths = attendanceFilters.months.includes('All') ||  attendanceFilters.months.length === 0
-      ? monthOptions.map(m => String(m.MonthID))
-      : attendanceFilters.months;
-
-console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths)
       if (!selectedEmployees || selectedEmployees.length === 0) {
         throw new Error('Please select at least one employee');
       }
@@ -354,7 +305,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
 
       const sheetData = [headerRow, ...dataRows];
       updateAttendanceSheet(sheetData);
- 
+
       setAttendanceMetaRows(results);
       setAttendanceMetaVersion(prev => prev + 1);
       setActiveSheet(ATTENDANCE_SHEET_NAME);
@@ -378,7 +329,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       setAttendanceLoading(false);
     }
   };
-       console.log("results",attendanceMetaRows)
+
   const handleOpenModal = (employeeName) => {
     const monthlyData = sheets['Monthly Breakdown'];
     if (!monthlyData) return;
@@ -422,7 +373,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
 
   const getMonthYear = (date) => {
     if (!date) return '';
-    
+
     let d;
     if (date instanceof Date) {
       d = date;
@@ -432,24 +383,24 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         d = new Date(parts[2], parts[0] - 1, parts[1], 0, 0, 0, 0);
       }
     }
-    
+
     if (!d || isNaN(d.getTime())) return '';
-    
+
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return `${months[d.getMonth()]}-${d.getFullYear()}`;
   };
 
   const countWorkingDays = (startDate, endDate) => {
     if (!startDate || !endDate) return 0;
-    
+
     const start = normalizeDate(startDate);
     const end = normalizeDate(endDate);
-    
+
     if (!start || !end) return 0;
-    
+
     let count = 0;
     const current = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
-    
+
     while (current <= end) {
       const day = current.getDay();
       if (day !== 0 && day !== 6) {
@@ -457,23 +408,23 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       }
       current.setDate(current.getDate() + 1);
     }
-    
+
     return count;
   };
 
   const getMonthEndDate = (date) => {
     if (!date) return null;
-    
+
     let d = date instanceof Date ? new Date(date) : null;
     if (!d || isNaN(d.getTime())) return null;
-    
+
     const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0, 0, 0, 0, 0);
     return lastDay;
   };
 
   const normalizeDate = (date) => {
     if (!date) return null;
-    
+
     let d;
     if (date instanceof Date) {
       d = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
@@ -483,7 +434,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         d = new Date(parts[2], parts[0] - 1, parts[1], 0, 0, 0, 0);
       }
     }
-    
+
     if (!d || isNaN(d.getTime())) return null;
     return d;
   };
@@ -491,43 +442,43 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
   const createMonthlyBreakdown = (sheetsData) => {
     const kycAllReferData = sheetsData['KYC ALL & Refer'];
     if (!kycAllReferData || kycAllReferData.length < 2) return [['No data found']];
-    
+
     const headers = kycAllReferData[0];
-    
+
     let plannedStartIndex = headers.findIndex(h => h && h.toString().toLowerCase().trim() === 'development planned start date');
     if (plannedStartIndex === -1) {
       plannedStartIndex = headers.findIndex(h => h && h.toString().toLowerCase().includes('planned start date'));
     }
-    
+
     let plannedEndIndex = headers.findIndex(h => h && h.toString().toLowerCase().trim() === 'development planned end date');
     if (plannedEndIndex === -1) {
       plannedEndIndex = headers.findIndex(h => h && h.toString().toLowerCase().includes('planned end date'));
     }
-    
+
     if (plannedStartIndex === -1 || plannedEndIndex === -1) {
       return [['Required columns not found. Looking for "Development Planned Start Date" and "Development Planned End Date"']];
     }
-    
+
     const newHeaders = [...headers, 'Month', 'actual month HLE delivered'];
     const resultData = [newHeaders];
-    
+
     for (let i = 1; i < kycAllReferData.length; i++) {
       const row = kycAllReferData[i];
       const startDate = row[plannedStartIndex];
       const endDate = row[plannedEndIndex];
-      
+
       if (!startDate || !endDate) continue;
-      
+
       const start = normalizeDate(startDate);
       const end = normalizeDate(endDate);
-      
+
       if (!start || !end) continue;
-      
+
       const startMonth = start.getMonth();
       const startYear = start.getFullYear();
       const endMonth = end.getMonth();
       const endYear = end.getFullYear();
-      
+
       if (startYear === endYear && startMonth === endMonth) {
         const month = getMonthYear(start);
         const workingDays = countWorkingDays(start, end);
@@ -536,12 +487,12 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       } else {
         let isFirstPeriod = true;
         const current = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
-        
+
         while (current <= end) {
           const monthEnd = getMonthEndDate(current);
-          
+
           let periodStart, periodEnd;
-          
+
           if (isFirstPeriod) {
             periodStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
             periodEnd = monthEnd < end ? monthEnd : new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0, 0);
@@ -550,33 +501,33 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
             periodStart = new Date(current.getFullYear(), current.getMonth(), 1, 0, 0, 0, 0);
             periodEnd = monthEnd < end ? monthEnd : new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0, 0);
           }
-          
+
           const newRow = [...row];
           newRow[plannedStartIndex] = periodStart;
           newRow[plannedEndIndex] = end;
-          
+
           const month = getMonthYear(periodStart);
           const workingDays = countWorkingDays(periodStart, periodEnd);
-          
+
           newRow.push(month, workingDays);
           resultData.push(newRow);
-          
+
           current.setMonth(current.getMonth() + 1);
           current.setDate(1);
         }
       }
     }
-    
+
     return resultData;
   };
   const extractUniqueMonths = (monthlyData) => {
     if (!monthlyData || monthlyData.length < 2) return [];
-    
+
     const headers = monthlyData[0];
     const monthIndex = headers.findIndex(h => h && h.toString().toLowerCase().trim() === 'month');
-    
+
     if (monthIndex === -1) return [];
-    
+
     const monthsSet = new Set();
     for (let i = 1; i < monthlyData.length; i++) {
       const month = monthlyData[i][monthIndex];
@@ -584,20 +535,20 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         monthsSet.add(month.toString().trim());
       }
     }
-    
+
     return Array.from(monthsSet).sort();
   };
 
   const extractUniqueSystems = (monthlyData) => {
     if (!monthlyData || monthlyData.length < 2) return [];
-    
+
     const headers = monthlyData[0];
-    const systemIndex = headers.findIndex(h => 
+    const systemIndex = headers.findIndex(h =>
       h && h.toString().toLowerCase().includes('system impacted')
     );
-    
+
     if (systemIndex === -1) return [];
-    
+
     const systemsSet = new Set();
     for (let i = 1; i < monthlyData.length; i++) {
       const system = monthlyData[i][systemIndex];
@@ -605,7 +556,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         systemsSet.add(system.toString().trim());
       }
     }
-    
+
     return Array.from(systemsSet).sort();
   };
 
@@ -615,16 +566,16 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
     }
 
     const headers = monthlyData[0];
-    const deliverySPOCIndex = headers.findIndex(h => 
+    const deliverySPOCIndex = headers.findIndex(h =>
       h && h.toString().toLowerCase().includes('delivery spoc')
     );
-    const monthIndex = headers.findIndex(h => 
+    const monthIndex = headers.findIndex(h =>
       h && h.toString().toLowerCase().trim() === 'month'
     );
-    const hleIndex = headers.findIndex(h => 
+    const hleIndex = headers.findIndex(h =>
       h && h.toString().toLowerCase().includes('actual month hle')
     );
-    const systemIndex = headers.findIndex(h => 
+    const systemIndex = headers.findIndex(h =>
       h && h.toString().toLowerCase().includes('system impacted')
     );
 
@@ -640,15 +591,15 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       const spoc = row[deliverySPOCIndex];
       const month = row[monthIndex];
       const system = row[systemIndex];
-      
+
       const spocMatches = spoc && spoc.toString().trim() === employee;
-      const monthMatches = filterMonths.length === 0 || 
+      const monthMatches = filterMonths.length === 0 ||
         filterMonths.includes("All") ||
         (month && filterMonths.includes(month.toString().trim()));
-      const systemMatches = filterSystems.length === 0 || 
+      const systemMatches = filterSystems.length === 0 ||
         filterSystems.includes("All") ||
         (system && filterSystems.includes(system.toString().trim()));
-      
+
       if (spocMatches && monthMatches && systemMatches) {
         count++;
         if (hleIndex !== -1 && row[hleIndex]) {
@@ -666,32 +617,26 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
   const fetchAttendanceSummary = async (employees, months, years, yearMonthPairs) => {
     try {
       let employeeIds = [];
-      
-      // First try to get employee master data
+
       const allEmployees = await fetchEmployeeMasterData();
-      console.log("Fetching attendance summary for employees:", employees);
-      console.log("Available employee master data:", allEmployees);
-      
+
       if (allEmployees.length > 0) {
-        // Use master data as primary source
         employeeIds = employees.map(employeeName => {
-          const employee = allEmployees.find(emp => 
-            emp.EmpName === employeeName || 
+          const employee = allEmployees.find(emp =>
+            emp.EmpName === employeeName ||
             (emp.EmpName && emp.EmpName.toString().trim() === employeeName.toString().trim())
           );
-          console.log(`Mapping ${employeeName} to ID: ${employee?.EmpID}`);
           return employee ? employee.EmpID : null;
         }).filter(id => id !== null);
       } else if (attendanceMetaRows && attendanceMetaRows.length > 0) {
-        // Fallback to attendanceMetaRows if master data not available
         const employeeRecords = attendanceMetaRows.map(row => ({
           id: row.employeeId,
           name: row.employeeName
         }));
-        
+
         employeeIds = employees.map(employeeName => {
-          const record = employeeRecords.find(r => 
-            r.name === employeeName || 
+          const record = employeeRecords.find(r =>
+            r.name === employeeName ||
             (r.name && r.name.toString().trim() === employeeName.toString().trim())
           );
           return record ? record.id : null;
@@ -700,9 +645,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         console.warn("No employee data available for ID mapping");
         return [];
       }
-      
-      console.log("Employee IDs to fetch:", employeeIds);
-      
+
       const response = await fetch(`${API_BASE_URL}/attendance/summary`, {
         method: 'POST',
         headers: {
@@ -721,8 +664,6 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       if (!response.ok || !data.success) {
         throw new Error(data.error || 'Failed to fetch attendance summary');
       }
-
-      console.log("Attendance summary response:", data.results);
       return data.results;
     } catch (error) {
       console.error("Error fetching attendance summary:", error);
@@ -731,126 +672,103 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
   };
 
   const calculateData = async (monthlyData, filterSystems = [], filterMonths = [], filterEmployee = 'All', passedMonthlyBreakdownMonths = null) => {
-     const calculatedData = [['Employee', 'Working Days', 'Leaves', 'Actual Working Days', 'Month HLE delivered', 'Extra Efforts(Days)', 'Efforts(in %)', 'Count of ID']];
-    
-    // Get employees from state or extract from monthlyData if state is empty
+    const calculatedData = [['Employee', 'Working Days', 'Leaves', 'Actual Working Days', 'Month HLE delivered', 'Extra Efforts(Days)', 'Efforts(in %)', 'Count of ID']];
     let employeesToUse = employees;
     if (employees.length === 0 && monthlyData && monthlyData.length > 1) {
-      // Extract unique employees from monthlyData (skip header row)
       employeesToUse = [...new Set(monthlyData.slice(1).map(row => row[0]).filter(emp => emp && emp.trim()))];
     }
-    
-    const employeesToProcess = filterEmployee === 'All' 
-      ? employeesToUse 
+
+    const employeesToProcess = filterEmployee === 'All'
+      ? employeesToUse
       : employeesToUse.filter(emp => emp === filterEmployee);
-    
-    // Get months and years from filters - handle "Dec-2025" format
+
     let selectedMonths = [];
     let yearsToProcess = [];
-    let yearMonthPairs = []; // Store year-month pairs
-    
+    let yearMonthPairs = []; 
+
     if (filterMonths.includes("All") || filterMonths.length === 0) {
-      // If "All" selected, get all available months and years
       selectedMonths = monthOptions.map(m => m.MonthID);
       yearsToProcess = attendanceFilters.year ? [attendanceFilters.year] : [];
     } else {
-      // Parse month-year combinations like "Dec-2025"
       const monthMap = {
         'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6,
         'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12
       };
-      
+
       filterMonths.forEach(monthYear => {
         if (monthYear.includes('-')) {
           const [monthName, year] = monthYear.split('-');
           const monthNumber = monthMap[monthName];
-          
+
           if (monthNumber) {
             selectedMonths.push(monthNumber);
             yearsToProcess.push(year);
-            yearMonthPairs.push({ year, month: monthNumber }); 
+            yearMonthPairs.push({ year, month: monthNumber });
           }
         } else {
-          // Fallback for simple month numbers
           const monthNumber = parseInt(monthYear);
           selectedMonths.push(monthNumber);
-          // For simple month numbers, use the current year from filters
           const year = attendanceFilters.year || new Date().getFullYear().toString();
           yearsToProcess.push(year);
           yearMonthPairs.push({ year, month: monthNumber });
         }
       });
-      
-      // Remove duplicates
+
       yearsToProcess = [...new Set(yearsToProcess)];
       selectedMonths = [...new Set(selectedMonths)];
     }
-    // Determine which months to send to API
-    const monthsToSend = filterMonths.includes("All") || filterMonths.length === 0 
-      ? (passedMonthlyBreakdownMonths && passedMonthlyBreakdownMonths.length > 0 ? passedMonthlyBreakdownMonths : (monthlyBreakdownMonths.length > 0 ? monthlyBreakdownMonths : availableMonths))  // Use passed months first, then state, then availableMonths
-      : filterMonths; // Selected: use originalFilterMonths
-    
-    // Fetch attendance summary for all employees
-    const attendanceSummary = await fetchAttendanceSummary(employeesToProcess, monthsToSend, yearsToProcess, yearMonthPairs);
-    
-    console.log("Raw attendance summary from API:", attendanceSummary);
+    const monthsToSend = filterMonths.includes("All") || filterMonths.length === 0
+      ? (passedMonthlyBreakdownMonths && passedMonthlyBreakdownMonths.length > 0 ? passedMonthlyBreakdownMonths : (monthlyBreakdownMonths.length > 0 ? monthlyBreakdownMonths : availableMonths)) 
+      : filterMonths; 
 
-    // Get all employees data to map names to IDs
+    const attendanceSummary = await fetchAttendanceSummary(employeesToProcess, monthsToSend, yearsToProcess, yearMonthPairs);
+
+
     const allEmployeesData = await fetchEmployeeMasterData();
-    console.log("All employees master data:", allEmployeesData);
 
     employeesToProcess.forEach(employee => {
       const result = countInMonthlySheet(monthlyData, employee, filterSystems, filterMonths);
-      
-      // Get attendance summary data for this employee - match by employee ID
+
       let workingDays = 0;
       let leaves = 0;
       let actualWorkingDays = 0;
-      
-      // Try to get employee ID from attendanceMetaRows first (if available)
+
       let employeeId = null;
-      
+
       if (attendanceMetaRows && attendanceMetaRows.length > 0) {
-        const employeeRecord = attendanceMetaRows.find(row => 
-          row.employeeName === employee || 
+        const employeeRecord = attendanceMetaRows.find(row =>
+          row.employeeName === employee ||
           (row.employeeName && row.employeeName.toString().trim() === employee.toString().trim())
         );
         employeeId = employeeRecord?.employeeId;
       }
-      
-      // If not found in attendanceMetaRows, get from master data
+
       if (!employeeId && allEmployeesData.length > 0) {
-        const masterRecord = allEmployeesData.find(emp => 
-          emp.EmpName === employee || 
+        const masterRecord = allEmployeesData.find(emp =>
+          emp.EmpName === employee ||
           (emp.EmpName && emp.EmpName.toString().trim() === employee.toString().trim())
         );
         employeeId = masterRecord?.EmpID;
       }
-      
-      console.log(`Employee: ${employee}, ID: ${employeeId}`);
-       
-      // Match by employee ID - API returns employee_id in snake_case
+
       if (employeeId) {
         const employeeSummary = attendanceSummary.find(summary => {
-          // Try both snake_case and camelCase
           const summaryEmpId = summary.employee_id || summary.employeeId;
           return summaryEmpId === employeeId;
         });
-        
-        console.log("Employee Summary found for", employee, ":", employeeSummary);
-        
+
+
         if (employeeSummary) {
           workingDays = employeeSummary.working_days || 0;
           leaves = employeeSummary.leaves || 0;
           actualWorkingDays = employeeSummary.actual_working_days || 0;
-          console.log(`Found data for ${employee}: working_days=${workingDays}, leaves=${leaves}, actual_working_days=${actualWorkingDays}`);
-        } else {
+           } else {
           console.log(`No attendance summary found for employee: ${employee} (ID: ${employeeId})`);
         }
       } else {
         console.log(`Could not find employee ID for: ${employee}`);
       }
-      
+
       calculatedData.push([
         employee,
         workingDays,
@@ -862,7 +780,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         result.count
       ]);
     });
-    
+
     return calculatedData;
   };
 
@@ -875,9 +793,9 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
       const month = String(cell.getMonth() + 1).padStart(2, '0');
       const day = String(cell.getDate()).padStart(2, '0');
       const year = cell.getFullYear();
-      
+
       const hasTime = cell.getHours() !== 0 || cell.getMinutes() !== 0 || cell.getSeconds() !== 0;
-      
+
       if (hasTime) {
         const hours = String(cell.getHours()).padStart(2, '0');
         const minutes = String(cell.getMinutes()).padStart(2, '0');
@@ -893,7 +811,6 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
   const handleFile = async (uploadedFile) => {
     if (!uploadedFile) return;
 
-    // Reset monthly breakdown months state for fresh upload
     setMonthlyBreakdownMonths([]);
 
     const reader = new FileReader();
@@ -940,17 +857,17 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
                 if (cell.z) {
                   const formatCode = cell.z.toLowerCase();
                   if (formatCode.includes('m') || formatCode.includes('d') || formatCode.includes('y') ||
-                      formatCode.includes('h') || formatCode.includes('s')) {
+                    formatCode.includes('h') || formatCode.includes('s')) {
                     isDateFormat = true;
                   }
                 }
 
                 const colHeader = headers[C] ? headers[C].toLowerCase() : '';
                 if (colHeader.includes('date') || colHeader.includes('created') ||
-                    colHeader.includes('delivery') || colHeader.includes('start') ||
-                    colHeader.includes('end') || colHeader.includes('planned') ||
-                    colHeader.includes('reported') || colHeader.includes('resolution') ||
-                    colHeader.includes('request')) {
+                  colHeader.includes('delivery') || colHeader.includes('start') ||
+                  colHeader.includes('end') || colHeader.includes('planned') ||
+                  colHeader.includes('reported') || colHeader.includes('resolution') ||
+                  colHeader.includes('request')) {
                   if (cell.v >= 1 && cell.v <= 73050) {
                     isDateFormat = true;
                   }
@@ -993,42 +910,33 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
         const monthlyData = createMonthlyBreakdown(sheetsData);
         sheetsData['Monthly Breakdown'] = monthlyData;
 
-        // Extract and store unique months from Monthly Breakdown for Redux-like state
         const uniqueMonthlyMonths = extractUniqueMonths(monthlyData);
         setMonthlyBreakdownMonths(uniqueMonthlyMonths);
 
         const months = extractUniqueMonths(monthlyData);
         setAvailableMonths(months);
 
-    
+
         const systems = extractUniqueSystems(monthlyData);
         setAvailableSystems(systems);
 
-        // Calculate data with the current monthlyBreakdownMonths (already set above)
         const calculatedData = await calculateData(monthlyData, [], [], 'All', uniqueMonthlyMonths);
         sheetsData['Calculated Sheet'] = calculatedData;
 
-        // Fetch attendance data to populate attendance sheet
-        
-        // Update attendance filters before fetching data
         setAttendanceFilters(prev => ({
           ...prev,
           employees: ['All'],
           months: uniqueMonthlyMonths.length > 0 ? uniqueMonthlyMonths : ['All'],
           year: prev.year || new Date().getFullYear().toString()
         }));
-        
-       
 
-        // Now set the sheets with the updated attendance data
         const withAttendance = {
           ...sheetsData,
           [ATTENDANCE_SHEET_NAME]: attendanceSheetData
         };
 
         setSheets(withAttendance);
-        
-        // Force re-render by updating attendanceMetaVersion
+
         setAttendanceMetaVersion(prev => prev + 1);
         const allSheetNames = ensureAttendanceFirst([
           ...workbook.SheetNames,
@@ -1075,7 +983,7 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
-    
+
     const droppedFile = e.dataTransfer.files[0];
     if (droppedFile && (droppedFile.name.endsWith('.xlsx') || droppedFile.name.endsWith('.xls'))) {
       handleFile(droppedFile);
@@ -1103,22 +1011,13 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
     setAvailableMonths([]);
     setAvailableSystems([]);
     setAttendanceSheetData(placeholder);
-   // setAttendanceMetaRows([]);
+    // setAttendanceMetaRows([]);
     setAttendanceMetaVersion(prev => prev + 1);
     setAttendanceFilters({ employees: ['All'], months: ['All'], year: '' });
     setAttendanceError(null);
   };
 
-  // if (loading) {
-  //   return (
-  //     <Box sx={{ minHeight: '100vh', bgcolor: 'grey.50', py: 4, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-  //       <Box sx={{ textAlign: 'center' }}>
-  //         <CircularProgress />
-  //         <Typography variant="h6" sx={{ mt: 2 }}>Loading employees from database...</Typography>
-  //       </Box>
-  //     </Box>
-  //   );
-  // }
+ 
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'grey.50', py: 4 }}>
@@ -1130,51 +1029,48 @@ console.log("monthOptions",monthOptions,attendanceFilters.months,availableMonths
           <Typography variant="body1" color="text.secondary">
             Upload or drag & drop your Excel files to view the contents
           </Typography>
-          
-         
         </Box>
-        
         <FileViewer
-            key={`${activeSheet}-${attendanceMetaVersion}-${file?.name || 'no-file'}`}
-            file={file}
-            sheets={sheets}
-            sheetNames={sheetNames}
-            activeSheet={activeSheet}
-            setActiveSheet={setActiveSheet}
-            isDragging={isDragging}
-            selectedMonths={selectedMonths}
-            setSelectedMonths={setSelectedMonths}
-            selectedSystems={selectedSystems}
-            setSelectedSystems={setSelectedSystems}
-            selectedEmployee={selectedEmployee}
-            setSelectedEmployee={setSelectedEmployee}
-            availableMonths={availableMonths}
-            availableSystems={availableSystems}
-            employees={employees}
-            attendanceFilters={attendanceFilters}
-            updateAttendanceFilter={updateAttendanceFilter}
-            monthOptions={monthOptions}
-            yearOptions={yearOptions}
-            attendanceLoading={attendanceLoading}
-            attendanceError={attendanceError}
-            fetchAttendanceData={fetchAttendanceData}
-            attendanceSheetName={ATTENDANCE_SHEET_NAME}
-            handleDragOver={handleDragOver}
-            handleDragLeave={handleDragLeave}
-            handleDrop={handleDrop}
-            handleFileInput={handleFileInput}
-            clearFile={clearFile}
-            formatCellValue={formatCellValue}
-            handleOpenModal={handleOpenModal}
-            setSheets={setSheets}
-            calculateData={calculateData}
-            attendanceMetaRows={attendanceMetaRows}
-            setAttendanceMetaRows={setAttendanceMetaRows}
-            attendanceMetaVersion={attendanceMetaVersion}
-            updateAttendanceSheet={updateAttendanceSheet}
-            apiBaseUrl={API_BASE_URL}
-          />
-        
+          key={`${activeSheet}-${attendanceMetaVersion}-${file?.name || 'no-file'}`}
+          file={file}
+          sheets={sheets}
+          sheetNames={sheetNames}
+          activeSheet={activeSheet}
+          setActiveSheet={setActiveSheet}
+          isDragging={isDragging}
+          selectedMonths={selectedMonths}
+          setSelectedMonths={setSelectedMonths}
+          selectedSystems={selectedSystems}
+          setSelectedSystems={setSelectedSystems}
+          selectedEmployee={selectedEmployee}
+          setSelectedEmployee={setSelectedEmployee}
+          availableMonths={availableMonths}
+          availableSystems={availableSystems}
+          employees={employees}
+          attendanceFilters={attendanceFilters}
+          updateAttendanceFilter={updateAttendanceFilter}
+          monthOptions={monthOptions}
+          yearOptions={yearOptions}
+          attendanceLoading={attendanceLoading}
+          attendanceError={attendanceError}
+          fetchAttendanceData={fetchAttendanceData}
+          attendanceSheetName={ATTENDANCE_SHEET_NAME}
+          handleDragOver={handleDragOver}
+          handleDragLeave={handleDragLeave}
+          handleDrop={handleDrop}
+          handleFileInput={handleFileInput}
+          clearFile={clearFile}
+          formatCellValue={formatCellValue}
+          handleOpenModal={handleOpenModal}
+          setSheets={setSheets}
+          calculateData={calculateData}
+          attendanceMetaRows={attendanceMetaRows}
+          setAttendanceMetaRows={setAttendanceMetaRows}
+          attendanceMetaVersion={attendanceMetaVersion}
+          updateAttendanceSheet={updateAttendanceSheet}
+          apiBaseUrl={API_BASE_URL}
+        />
+
         {openModal &&
           <EmployeeDetailsModal
             open={openModal}

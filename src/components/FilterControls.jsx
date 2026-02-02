@@ -38,7 +38,6 @@ const FilterControls = ({
   return (
     <Box sx={{ p: 2, bgcolor: 'grey.50', borderBottom: 1, borderColor: 'divider' }}>
       <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        {/* First Filter: System Impacted */}
         <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
           <InputLabel id="system-select-label">System Impacted</InputLabel>
           <Select
@@ -48,11 +47,9 @@ const FilterControls = ({
             onChange={handleSystemChange}
             input={<OutlinedInput label="System Impacted" />}
             renderValue={(selected) => {
-              // If "All" is selected or empty array, show "All" text
               if (!selected || selected.length === 0 || selected.includes("All")) {
                 return "All";
               }
-              // Otherwise show selected systems as chips
               return (
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                   {selected.map((value) => (
@@ -78,7 +75,6 @@ const FilterControls = ({
             ))}
           </Select>
         </FormControl>
-        {/* Second Filter: Month */}
         <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
           <InputLabel id="month-select-label">Month</InputLabel>
           <Select
@@ -88,11 +84,9 @@ const FilterControls = ({
             onChange={handleMonthChange}
             input={<OutlinedInput label="Month" />}
             renderValue={(selected) => {
-              // If "All" is selected or empty array, show "All" text
               if (!selected || selected.length === 0 || selected.includes("All")) {
                 return "All";
               }
-              // Otherwise show selected months as chips
               return (
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                   {selected.map((value) => (

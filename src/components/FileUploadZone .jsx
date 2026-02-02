@@ -1,7 +1,6 @@
 
 import { Upload, FileSpreadsheet, X, Download, Plus, ChevronDown } from 'lucide-react';
 
-// 1. File Upload Zone Component
 const FileUploadZone = ({ isDragging, handleDragOver, handleDragLeave, handleDrop, handleFileInput }) => (
   <div
     onDragOver={handleDragOver}

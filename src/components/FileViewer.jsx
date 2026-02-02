@@ -291,7 +291,7 @@ const FileViewer = ({
     if (isDayColumnHeader(header)) {
       const weekendInfo = isWeekendDayForMeta(header, meta);
       if (weekendInfo.isWeekend) {
-        return 'False'; // Always show False for weekends
+        return 'False';
       }
       const sourceValue = meta?.attendance?.[header];
       const resolvedValue = sourceValue !== undefined ? sourceValue : cell;
@@ -356,7 +356,7 @@ const FileViewer = ({
     if (activeSheet === attendanceSheetName) {
       const currentSheet = sheets[attendanceSheetName];
       if (currentSheet) {
-        const targetRowIndex = rowIndex + 1; // account for header row
+        const targetRowIndex = rowIndex + 1;  
         const updatedSheet = currentSheet.map((row, idx) => {
           if (idx !== targetRowIndex) return row;
           return row.map((value, colIdx) => (colIdx === cellIndex ? nextValue : value));
@@ -395,7 +395,6 @@ const FileViewer = ({
             const value = row.attendance[dayKey];
             daysPayload[dayKey] = value === 1 || value === '1' || value === true ? 1 : 0;
             
-            // Extract day number and construct full date
             const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
             if (!isNaN(dayNumber) && dayNumber >= 1 && dayNumber <= 31) {
               const year = attendanceFilters.year || new Date().getFullYear();
@@ -446,12 +445,10 @@ const FileViewer = ({
       setAttendanceDirtyMap({});
       setAttendanceSaveAlert({ severity: 'success', message: 'Attendance saved successfully.' });
       
-      // Fetch attendance data after successful save to refresh the data
       try {
         await fetchAttendanceData();
       } catch (fetchError) {
         console.error('Error fetching attendance data after save:', fetchError);
-        // Don't show error to user since save was successful, just log it
       }
     } catch (error) {
       setAttendanceSaveAlert({
@@ -682,7 +679,7 @@ const FileViewer = ({
                     disabled={attendanceLoading}
                  sx={{
     minWidth: 180,
-    color: 'white !important',  // force text white
+    color: 'white !important', 
     '&.Mui-disabled': {
       color: 'white',
      
@@ -765,18 +762,17 @@ const FileViewer = ({
                         const editableDay = isDayColumn && meta ? isDayEditableForMeta(header, meta) : false;
                         const weekendInfo = isDayColumn && meta ? isWeekendDayForMeta(header, meta) : { isWeekend: false, dayType: 'weekday' };
                         
-                        // Get weekend colors
                         const getWeekendColors = (dayType) => {
                           if (dayType === 'saturday') {
                             return {
-                              bgcolor: '#fff3e0', // Light orange background
-                              color: '#e65100',     // Dark orange text
+                              bgcolor: '#fff3e0', 
+                              color: '#e65100',    
                               borderColor: '#ffcc80'
                             };
                           } else if (dayType === 'sunday') {
                             return {
-                              bgcolor: '#fce4ec', // Light pink background
-                              color: '#c2185b',     // Dark pink text
+                              bgcolor: '#fce4ec', 
+                              color: '#c2185b',     
                               borderColor: '#f8bbd9'
                             };
                           }

@@ -20,8 +20,6 @@ const PORT = process.env.PORT || 5000;
 
 
 
-// Enable CORS for React frontend
-
 app.use(cors({
 
   origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -34,8 +32,6 @@ app.use(express.json({ limit: '2mb' }));
 
 
 
-// Cache for static data
-
 let employeeCache = null;
 
 let monthCache = null;
@@ -44,7 +40,7 @@ let yearCache = null;
 
 let cacheTimestamp = 0;
 
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 5 * 60 * 1000;
 
 
 
@@ -70,13 +66,9 @@ init();
 
 
 
-// Helper function to check cache validity
-
 const isCacheValid = () => Date.now() - cacheTimestamp < CACHE_TTL;
 
 
-
-// Helper function to invalidate cache
 
 const invalidateCache = () => {
 
@@ -91,14 +83,11 @@ const invalidateCache = () => {
 };
 
 
-
-// Optimized year lookup
-
 const fetchYearRecord = async (yearParam) => {
 
   if (!yearParam) return null;
 
-  
+
 
   const yearId = Number(yearParam);
 
@@ -135,8 +124,6 @@ const fetchYearRecord = async (yearParam) => {
 };
 
 
-
-// Optimized cached endpoints
 
 app.get('/api/employees', async (req, res) => {
 
@@ -247,9 +234,6 @@ app.get('/api/years', async (_req, res) => {
 });
 
 
-
-// Optimized attendance endpoint
-
 app.post('/api/attendance/bulk', async (req, res) => {
 
   try {
@@ -258,11 +242,9 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
 
 
-    // Input validation
-
     if (!Array.isArray(employeeNames) || !employeeNames.length ||
 
-        !Array.isArray(monthIds) || !monthIds.length || !year) {
+      !Array.isArray(monthIds) || !monthIds.length || !year) {
 
       return res.status(400).json({
 
@@ -290,9 +272,6 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
     }
 
-
-
-    // Get employee IDs from names
 
     const employeeRecords = await Employee.findAll({
 
@@ -340,21 +319,10 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
 
 
-    // Get attendance data
-
     let attendanceResults = [];
 
     try {
 
-      console.log('calling sp_pivot_attendance', {
-
-        year: yearRecord.YearId,
-
-        monthIds: monthIdsParam,
-
-        employeeIds: employeeIdsParam
-
-      });
 
 
 
@@ -376,51 +344,35 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
 
 
-      console.log('Raw SP Results:', JSON.stringify(spResults, null, 2));
 
 
-
-      // Handle the stored procedure response format
 
       if (Array.isArray(spResults) && spResults.length > 0) {
 
-        // The first element contains the actual data rows
-
         const dataRows = spResults[0];
 
-        console.log('Data rows type:', typeof dataRows);
-
-        console.log('Data rows keys:', Object.keys(dataRows));
-
-        
-
-        // Convert indexed objects to array format and restructure for frontend
-
-        const rawData = Object.values(dataRows).filter(row => 
+        const rawData = Object.values(dataRows).filter(row =>
 
           row && typeof row === 'object' && row.empid
 
         );
 
-        
+
 
         attendanceResults = rawData.map(row => {
 
-          // Extract employee info - we need to get employee name from EmpID
 
           const empId = row.empid;
 
           const monthId = row.month_number;
 
-          
 
-          // Separate attendance data from metadata
 
           const attendance = {};
 
           const metadata = {};
 
-          
+
 
           Object.keys(row).forEach(key => {
 
@@ -442,7 +394,6 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
             } else if (key === 'year_number') {
 
-              // Skip - will be handled separately
 
             } else {
 
@@ -452,17 +403,17 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
           });
 
-          
+
 
           return {
 
             employeeId: empId,
 
-            employeeName: `Employee ${empId}`, // Temporary - will be updated
+            employeeName: `Employee ${empId}`,
 
             monthId: monthId,
 
-            monthName: `Month ${monthId}`, // Temporary - will be updated
+            monthName: `Month ${monthId}`,
 
             attendance: attendance,
 
@@ -474,9 +425,7 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
         });
 
-        
 
-        // Update employee names and month names using the original employee records and month data
 
         attendanceResults.forEach(result => {
 
@@ -488,7 +437,7 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
           }
 
-          
+
 
           const monthRecord = monthCache?.find(m => m.MonthID === result.monthId);
 
@@ -500,11 +449,7 @@ app.post('/api/attendance/bulk', async (req, res) => {
 
         });
 
-        
 
-        console.log('Processed attendance results count:', attendanceResults.length);
-
-        console.log('Sample result:', attendanceResults[0]);
 
       } else {
 
@@ -513,8 +458,6 @@ app.post('/api/attendance/bulk', async (req, res) => {
       }
 
     } catch (procedureError) {
-
-      console.error('SP Procedure Error:', procedureError);
 
       warnings.push(`sp_pivot_attendance failed: ${procedureError.message}`);
 
@@ -535,8 +478,6 @@ app.post('/api/attendance/bulk', async (req, res) => {
     });
 
   } catch (err) {
-
-    console.error('Attendance bulk endpoint error:', err);
 
     res.status(500).json({
 
@@ -560,9 +501,6 @@ app.post('/api/attendance/summary', async (req, res) => {
 
     const { employeeIds, months, years, yearMonthPairs } = req.body || {};
 
-console.log("months",months)
-
-    // Input validation
 
     if (!Array.isArray(employeeIds) || !employeeIds.length) {
 
@@ -581,8 +519,6 @@ console.log("months",months)
     const warnings = [];
 
 
-
-    // Get employee records from IDs
 
     const employeeRecords = await Employee.findAll({
 
@@ -618,13 +554,6 @@ console.log("months",months)
 
 
 
-    console.log('Using employee IDs directly:', employeeIds);
-
-    console.log('Backend received:', { employeeIds, months, years, yearMonthPairs });
-
-
-
-    // Build WHERE clause using DATE_FORMAT with month-year strings
 
     let whereClause = '';
 
@@ -632,11 +561,8 @@ console.log("months",months)
 
 
 
-    // If no months provided, fetch from monthlymonth table
-
     if (!months || months.length === 0) {
 
-      console.log('No months provided, fetching from monthlymonth table');
 
       const monthResults = await sequelize.query(`
 
@@ -644,11 +570,9 @@ console.log("months",months)
 
       `, { type: QueryTypes.SELECT });
 
-      
+
 
       monthsToUse = monthResults.map(row => row.month_name);
-
-      console.log('Fetched months from monthlymonth table:', monthsToUse);
 
     }
 
@@ -656,13 +580,10 @@ console.log("months",months)
 
     if (monthsToUse && monthsToUse.length > 0) {
 
-      // Escape and quote each month-year string for SQL
-
       const formattedMonths = monthsToUse.map(month => `'${month}'`).join(',');
 
       whereClause = `AND DATE_FORMAT(attendance_date, '%b-%Y') IN (${formattedMonths})`;
 
-      console.log('Using DATE_FORMAT condition:', whereClause);
 
     }
 
@@ -692,8 +613,6 @@ console.log("months",months)
 
 
 
-    console.log('Attendance summary query:', query);
-
 
 
     const results = await sequelize.query(query, {
@@ -706,27 +625,13 @@ console.log("months",months)
 
 
 
-    // Also run the exact query you mentioned works in MySQL
-
-   
-
-    
-
-    
-
-
-
-    // Map results back to employee names
-
     const summaryData = results.map(row => {
 
       const employeeName = employeeMap.get(row.empid) || `Employee ${row.empid}`;
 
-      
 
-      console.log(`Mapping empid ${row.empid} to employeeName: ${employeeName}`);
 
-      
+
 
       return {
 
@@ -746,7 +651,6 @@ console.log("months",months)
 
 
 
-    console.log('Final summary data:', summaryData);
 
 
 
@@ -762,7 +666,6 @@ console.log("months",months)
 
   } catch (err) {
 
-    console.error('Attendance summary endpoint error:', err);
 
     res.status(500).json({
 
@@ -779,8 +682,6 @@ console.log("months",months)
 });
 
 
-
-// Store monthly months data
 
 app.post('/api/monthly-months', async (req, res) => {
 
@@ -804,8 +705,6 @@ app.post('/api/monthly-months', async (req, res) => {
 
 
 
-    // Create monthlymonth table if it doesn't exist
-
     await sequelize.query(`
 
       CREATE TABLE IF NOT EXISTS monthlymonth (
@@ -824,7 +723,6 @@ app.post('/api/monthly-months', async (req, res) => {
 
 
 
-    // Insert months (ignore duplicates)
 
     const values = months.map(month => `('${month}')`).join(',');
 
@@ -864,7 +762,6 @@ app.post('/api/monthly-months', async (req, res) => {
 
 
 
-// PUT endpoint to save attendance data and call UpdateLeavesBulk
 
 app.put('/api/attendance/bulk', async (req, res) => {
 
@@ -874,7 +771,6 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-    // Input validation
 
     if (!Array.isArray(updates) || updates.length === 0) {
 
@@ -896,23 +792,19 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
     try {
 
-      // Get the year from request body or current year
 
       const selectedYear = year || new Date().getFullYear();
 
 
 
-      // Process each update
 
       for (const update of updates) {
 
         const { employeeId, monthId, days } = update;
 
-        
+
 
         if (!employeeId || !monthId || !days) {
-
-          console.error('Invalid update data:', update);
 
           continue;
 
@@ -920,7 +812,6 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-        // Collect all day numbers and values for this employee/month
 
         const dayNumbers = [];
 
@@ -928,31 +819,26 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
         const fullDates = [];
 
-        
+
 
         for (const [dayKey, dayValue] of Object.entries(days)) {
 
-          // Extract day number from dayKey (e.g., "Day1" -> 1)
 
           const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
 
-          
+
 
           if (isNaN(dayNumber) || dayNumber < 1 || dayNumber > 31) {
 
-            console.error('Invalid day number:', dayKey);
 
             continue;
 
           }
 
 
-
-          // Construct full date
-
           const fullDate = `${selectedYear}-${String(monthId).padStart(2, '0')}-${String(dayNumber).padStart(2, '0')}`;
 
-          
+
 
           dayNumbers.push(dayNumber);
 
@@ -972,7 +858,6 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-        // Format parameters for UpdateLeavesBulk
 
         const daysParam = dayNumbers.join(',');
 
@@ -982,7 +867,6 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-        // Call UpdateLeavesBulk for each employee individually
 
         await sequelize.query('CALL UpdateLeavesBulk(:year, :monthId, :employeeId, :days, :dayValues, :fullDates)', {
 
@@ -1008,13 +892,10 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-      // Invalidate cache after data update
-
       invalidateCache();
 
     } catch (procedureError) {
 
-      console.error('UpdateAttendanceFromPayload Error:', procedureError);
 
       warnings.push(`UpdateAttendanceFromPayload failed: ${procedureError.message}`);
 
@@ -1050,17 +931,14 @@ app.put('/api/attendance/bulk', async (req, res) => {
 
 
 
-// Graceful shutdown
 
 const gracefulShutdown = async (signal) => {
 
-  console.log(`Received ${signal}, shutting down gracefully...`);
 
   try {
 
     await sequelize.close();
 
-    console.log('Database connection closed');
 
   } catch (error) {
 
