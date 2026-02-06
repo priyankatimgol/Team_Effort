@@ -561,20 +561,20 @@ app.post('/api/attendance/summary', async (req, res) => {
 
 
 
-    if (!months || months.length === 0) {
+    // if (!months || months.length === 0) {
 
 
-      const monthResults = await sequelize.query(`
+    //   const monthResults = await sequelize.query(`
 
-        SELECT month_name FROM monthlymonth ORDER BY month_name
+    //     SELECT month_name FROM monthlymonth ORDER BY month_name
 
-      `, { type: QueryTypes.SELECT });
+    //   `, { type: QueryTypes.SELECT });
 
 
 
-      monthsToUse = monthResults.map(row => row.month_name);
+    //   monthsToUse = monthResults.map(row => row.month_name);
 
-    }
+    // }
 
 
 
@@ -680,87 +680,6 @@ app.post('/api/attendance/summary', async (req, res) => {
   }
 
 });
-
-
-
-app.post('/api/monthly-months', async (req, res) => {
-
-  try {
-
-    const { months } = req.body || {};
-
-
-
-    if (!Array.isArray(months) || months.length === 0) {
-
-      return res.status(400).json({
-
-        success: false,
-
-        error: 'months array is required'
-
-      });
-
-    }
-
-
-
-    await sequelize.query(`
-
-      CREATE TABLE IF NOT EXISTS monthlymonth (
-
-        id INT AUTO_INCREMENT PRIMARY KEY,
-
-        month_name VARCHAR(20) NOT NULL UNIQUE,
-
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-
-      )
-
-    `);
-
-
-
-
-    const values = months.map(month => `('${month}')`).join(',');
-
-    await sequelize.query(`
-
-      INSERT IGNORE INTO monthlymonth (month_name) VALUES ${values}
-
-    `);
-
-
-
-    res.json({
-
-      success: true,
-
-      message: `Successfully stored ${months.length} months`,
-
-      months: months
-
-    });
-
-  } catch (err) {
-
-    console.error('Error storing monthly months:', err);
-
-    res.status(500).json({
-
-      success: false,
-
-      error: err.message || 'Failed to store monthly months'
-
-    });
-
-  }
-
-});
-
-
 
 
 app.put('/api/attendance/bulk', async (req, res) => {

@@ -19,14 +19,13 @@ import {
   Select,
   MenuItem,
   Stack,
-  Alert,
+  Alert as MuiAlert,
   Checkbox,
   OutlinedInput,
   Chip,
   ListItemText,
   CircularProgress,
-  Snackbar,
-  Alert as MuiAlert
+  Snackbar
 } from '@mui/material';
 import { Add } from '@mui/icons-material';
 import * as XLSX from 'xlsx';
@@ -69,7 +68,8 @@ const FileViewer = ({
   setAttendanceMetaRows,
   attendanceMetaVersion = 0,
   updateAttendanceSheet,
-  apiBaseUrl
+  apiBaseUrl,
+  extractUniqueMonths
 }) => {
   const [calculatedFiltersLoading, setCalculatedFiltersLoading] = useState(false);
   const [attendanceSaveLoading, setAttendanceSaveLoading] = useState(false);
@@ -82,12 +82,16 @@ const FileViewer = ({
 
     const systems = selectedSystems.length === 0 ? [] : selectedSystems;
     const months = selectedMonths.length === 0 ? [] : selectedMonths;
+    const monthlyBreakdownMonths = monthlyData && monthlyData.length > 1
+      ? extractUniqueMonths(monthlyData)
+      : [];
 
     const updatedCalculatedData = await calculateData(
       monthlyData,
       systems,
       months,
-      selectedEmployee
+      selectedEmployee,
+      monthlyBreakdownMonths
     );
 
     setSheets(prev => ({
@@ -106,42 +110,706 @@ const FileViewer = ({
     }
   };
 
+
+
   const downloadExcel = () => {
     if (!activeSheet || !sheets[activeSheet]) return;
+    if (activeSheet === 'Calculated Sheet') {
+      downloadCalculatedSheet();
+    } else {
+      downloadRegularSheet();
+    }
+  };
 
+  const downloadRegularSheet = () => {
+    const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet(sheets[activeSheet], { cellDates: true });
-    
+
     const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
     for (let R = range.s.r; R <= range.e.r; R++) {
       for (let C = range.s.c; C <= range.e.c; C++) {
         const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
         const cell = ws[cellAddress];
-        
+
         if (cell && cell.t === 'd') {
           cell.z = 'mm/dd/yyyy hh:mm';
         }
       }
     }
-    
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, activeSheet);
 
+    XLSX.utils.book_append_sheet(wb, ws, activeSheet);
     const fileName = `${activeSheet}_${new Date().toISOString().split('T')[0]}.xlsx`;
     XLSX.writeFile(wb, fileName);
   };
+
+
+  const downloadCalculatedSheet = () => {
+
+    const wb = XLSX.utils.book_new();
+    const calculatedData = sheets['Calculated Sheet'];
+    const monthlyData = sheets['Monthly Breakdown'];
+    const itRequestSheet = sheets['All IT-Request'] || sheets['IT-Request'] || sheets['IT Request'];
+
+    const detailSheetMapping = {};
+    const sanitizeSheetName = (name, suffix, maxLength = 31) => {
+      let cleanName = name.toString().trim();
+      if (cleanName.includes('<')) {
+        cleanName = cleanName.split('<')[0].trim();
+      }
+      cleanName = cleanName.replace(/[:\\\/\?\*\[\]]/g, '');
+      const fullName = `${cleanName}_${suffix}`;
+      return fullName.substring(0, maxLength);
+    };
+
+    let countOfIDIndex = -1;
+    let countOfITRequestIndex = -1;
+
+    if (calculatedData && calculatedData.length > 1) {
+      const headers = calculatedData[0];
+      countOfIDIndex = headers.findIndex(h =>
+        h && h.toString().toLowerCase().includes('count of id')
+      );
+      countOfITRequestIndex = headers.findIndex(h =>
+        h && h.toString().toLowerCase().includes('count of it request')
+      );
+    }
+
+    const usedSheetNames = new Set();
+
+    if (calculatedData && calculatedData.length > 1) {
+      calculatedData.slice(1).forEach((row) => {
+        const employeeName = row[0];
+        if (!employeeName) return;
+
+        detailSheetMapping[employeeName] = {};
+
+        if (monthlyData && monthlyData.length > 1) {
+          const monthlyHeaders = monthlyData[0];
+          const deliverySPOCIndex = monthlyHeaders.findIndex(h =>
+            h && h.toString().toLowerCase().includes('delivery spoc')
+          );
+          const monthIndex = monthlyHeaders.findIndex(h =>
+            h && h.toString().toLowerCase().trim() === 'month'
+          );
+          const systemIndex = monthlyHeaders.findIndex(h =>
+            h && h.toString().toLowerCase().includes('system impacted')
+          );
+
+          if (deliverySPOCIndex !== -1) {
+            const filtered = monthlyData.slice(1).filter(dataRow => {
+              const spoc = dataRow[deliverySPOCIndex];
+              const month = dataRow[monthIndex];
+              const system = dataRow[systemIndex];
+
+              const spocMatches = spoc && spoc.toString().trim() === employeeName;
+              const monthMatches = selectedMonths.length === 0 ||
+                selectedMonths.includes("All") ||
+                (month && selectedMonths.includes(month.toString().trim()));
+              const systemMatches = selectedSystems.length === 0 ||
+                selectedSystems.includes("All") ||
+                (system && selectedSystems.includes(system.toString().trim()));
+
+              return spocMatches && monthMatches && systemMatches;
+            });
+
+            if (filtered.length > 0) {
+              let sheetName = sanitizeSheetName(employeeName, 'MB');
+
+              let counter = 1;
+              let uniqueSheetName = sheetName;
+              while (usedSheetNames.has(uniqueSheetName)) {
+                uniqueSheetName = `${sheetName.substring(0, 28)}_${counter}`;
+                counter++;
+              }
+              usedSheetNames.add(uniqueSheetName);
+
+              const detailWs = XLSX.utils.aoa_to_sheet([monthlyHeaders, ...filtered], { cellDates: true });
+              XLSX.utils.book_append_sheet(wb, detailWs, uniqueSheetName);
+
+              detailSheetMapping[employeeName].mbSheet = uniqueSheetName;
+            }
+          }
+        }
+
+        if (itRequestSheet && itRequestSheet.length > 1) {
+          const itHeaders = itRequestSheet[0];
+          const assignedToIndex = itHeaders.findIndex(h =>
+            h && (h.toString().toLowerCase().includes('assignedto.username') ||
+              h.toString().toLowerCase().includes('assigned to'))
+          );
+          const monthIndex = itHeaders.findIndex(h =>
+            h && h.toString().toLowerCase().trim() === 'month'
+          );
+
+          if (assignedToIndex !== -1 && monthIndex !== -1) {
+            let employeeNameOnly = employeeName.toString().trim();
+            if (employeeNameOnly.includes('<')) {
+              employeeNameOnly = employeeNameOnly.split('<')[0].trim();
+            }
+
+            const filtered = itRequestSheet.slice(1).filter(dataRow => {
+              const assignedTo = dataRow[assignedToIndex];
+              const month = dataRow[monthIndex];
+
+              let employeeMatches = false;
+              if (assignedTo) {
+                const assignedToClean = assignedTo.toString().trim();
+                let assignedToNameOnly = assignedToClean;
+                if (assignedToNameOnly.includes('<')) {
+                  assignedToNameOnly = assignedToNameOnly.split('<')[0].trim();
+                }
+
+                if (assignedToNameOnly.toLowerCase() === employeeNameOnly.toLowerCase()) {
+                  employeeMatches = true;
+                } else {
+                  const assignedToParts = assignedToNameOnly.toLowerCase().split(/\s+/);
+                  const employeeParts = employeeNameOnly.toLowerCase().split(/\s+/);
+                  let allPartsMatch = employeeParts.every(empPart =>
+                    empPart.length > 2 && assignedToParts.some(assignedPart =>
+                      assignedPart.includes(empPart) || empPart.includes(assignedPart)
+                    )
+                  );
+                  if (allPartsMatch) {
+                    employeeMatches = true;
+                  }
+                }
+              }
+
+              const monthMatches = selectedMonths.length === 0 ||
+                selectedMonths.includes("All") ||
+                !month ||
+                (month && selectedMonths.some(filterMonth => {
+                  const filterMonthStr = filterMonth.toString().trim();
+                  const monthStr = month.toString().trim();
+                  if (filterMonthStr.toLowerCase() === monthStr.toLowerCase()) return true;
+                  const filterMonthName = filterMonthStr.split('-')[0];
+                  const monthName = monthStr.split('-')[0];
+                  if (filterMonthName.toLowerCase() === monthName.toLowerCase()) {
+                    const filterYear = filterMonthStr.split('-')[1];
+                    const monthYear = monthStr.split('-')[1];
+                    if (filterYear && monthYear) {
+                      return filterYear === monthYear;
+                    }
+                    return true;
+                  }
+                  return false;
+                }));
+
+              return employeeMatches && monthMatches;
+            });
+
+            if (filtered.length > 0) {
+              let sheetName = sanitizeSheetName(employeeName, 'IT');
+
+              let counter = 1;
+              let uniqueSheetName = sheetName;
+              while (usedSheetNames.has(uniqueSheetName)) {
+                uniqueSheetName = `${sheetName.substring(0, 28)}_${counter}`;
+                counter++;
+              }
+              usedSheetNames.add(uniqueSheetName);
+
+              const detailWs = XLSX.utils.aoa_to_sheet([itHeaders, ...filtered], { cellDates: true });
+              XLSX.utils.book_append_sheet(wb, detailWs, uniqueSheetName);
+
+              detailSheetMapping[employeeName].itSheet = uniqueSheetName;
+            }
+          }
+        }
+      });
+    }
+    const ws = XLSX.utils.aoa_to_sheet(calculatedData, { cellDates: true });
+    if (calculatedData && calculatedData.length > 1) {
+      calculatedData.slice(1).forEach((row, rowIndex) => {
+        const actualRowIndex = rowIndex + 1;
+        const employeeName = row[0];
+        const employeeMapping = detailSheetMapping[employeeName];
+
+        if (!employeeMapping) return;
+if (
+  countOfIDIndex !== -1 &&
+  row[countOfIDIndex] != null &&
+  row[countOfIDIndex] !== '' &&
+  employeeMapping.mbSheet
+) {
+  const cellAddress = XLSX.utils.encode_cell({
+    r: actualRowIndex,
+    c: countOfIDIndex
+  });
+
+  const value = row[countOfIDIndex];
+
+  ws[cellAddress] = {
+     t: 's',
+  v: `${value} records`,
+  l: {
+    Target: `#'${employeeMapping.mbSheet}'!A1`,
+    Tooltip: `Open ${employeeMapping.mbSheet}`
+  },
+    f: `HYPERLINK("#'${employeeMapping.mbSheet}'!A1", "${value}")`,
+    s: {
+      font: {
+        color: { rgb: "0000FF" },
+        underline: true
+      }
+    }
+  };
+}
+
+        if (
+  countOfITRequestIndex !== -1 &&
+  row[countOfITRequestIndex] != null &&
+  row[countOfITRequestIndex] !== '' &&
+  employeeMapping.itSheet
+) {
+  const cellAddress = XLSX.utils.encode_cell({
+    r: actualRowIndex,
+    c: countOfITRequestIndex
+  });
+console.log(cellAddress,"cellAddress")
+  const value = row[countOfITRequestIndex];
+
+  ws[cellAddress] = {
+   t: 's',
+    v: `${value} records`,
+  l: {
+    Target: `#'${employeeMapping.itSheet}'!A1`,
+    Tooltip: `Open ${employeeMapping.itSheet}`
+  },
+    f: `HYPERLINK("#'${employeeMapping.itSheet}'!A1", "${value}")`,
+    s: {
+      font: {
+        color: { rgb: "0000FF" },
+        underline: true
+      }
+    }
+  };
+}
+
+      });
+    }
+
+    XLSX.utils.book_append_sheet(wb, ws, 'Calculated Sheet');
+  sheetNames.forEach(sheetName => {
+      if (sheetName !== 'Calculated Sheet') {
+        let otherWs = XLSX.utils.aoa_to_sheet(sheets[sheetName], { cellDates: true });
+        const range = XLSX.utils.decode_range(otherWs['!ref'] || 'A1');
+        for (let R = range.s.r; R <= range.e.r; R++) {
+          for (let C = range.s.c; C <= range.e.c; C++) {
+            const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+            const cell = otherWs[cellAddress];
+            if (cell && cell.t === 'd') {
+              cell.z = 'mm/dd/yyyy hh:mm';
+            }
+          }
+        }
+        
+        XLSX.utils.book_append_sheet(wb, otherWs, sheetName);
+      }
+    });
+ wb.SheetNames.forEach(sheetName => {
+      if (sheetName !== 'Calculated Sheet') {
+        const sheetIndex = wb.SheetNames.indexOf(sheetName);
+        if (sheetIndex !== -1) {
+          if (!wb.Workbook) wb.Workbook = {};
+          if (!wb.Workbook.Sheets) wb.Workbook.Sheets = [];
+          wb.Workbook.Sheets[sheetIndex] = { Hidden: 1 };
+        }
+      }
+    });
+  const vbaModule = `
+      Attribute VB_Name = "SheetManager"
+      Attribute VB_GlobalNameSpace = False
+      Attribute VB_Creatable = False
+      Option Explicit
+      
+      Private Sub Workbook_Open()
+          ' Hide all detail sheets initially (Excel only)
+          Dim ws As Worksheet
+          For Each ws In ThisWorkbook.Worksheets
+              If InStr(ws.Name, "_MB") > 0 Or InStr(ws.Name, "_IT") > 0 Then
+                  ws.Visible = xlSheetHidden
+              End If
+          Next ws
+      End Sub
+      
+      Private Sub Workbook_SheetDeactivate(ByVal Sh As Object)
+          ' Hide detail sheets when leaving them (Excel only)
+          If InStr(Sh.Name, "_MB") > 0 Or InStr(ws.Name, "_IT") > 0 Then
+              Sh.Visible = xlSheetHidden
+          End If
+      End Sub
+      
+      Private Sub Workbook_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+          ' Show target sheet when hyperlink is clicked (Excel only)
+          Dim sheetName As String
+          Dim targetSheet As Worksheet
+          
+          ' Extract sheet name from hyperlink target
+          sheetName = Mid(Target.SubAddress, 2, InStr(Target.SubAddress, "'") - 2)
+          
+          ' Only show sheets that end with _MB (Monthly Breakdown from Count of ID)
+          If Right(sheetName, 3) = "_MB" Then
+              On Error Resume Next
+              Set targetSheet = ThisWorkbook.Worksheets(sheetName)
+              If Not targetSheet Is Nothing Then
+                  targetSheet.Visible = xlSheetVisible
+                  targetSheet.Activate
+              End If
+          End If
+      End Sub
+    `;
+    
+    if (!wb.Workbook) wb.Workbook = {};
+    if (!wb.Workbook.VBA) wb.Workbook.VBA = {};
+    wb.Workbook.VBA.SheetManager = vbaModule;
+
+    wb.SheetNames.forEach(sheetName => {
+      const sheet = wb.Sheets[sheetName];
+      const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
+      for (let R = range.s.r; R <= range.e.r; R++) {
+        for (let C = range.s.c; C <= range.e.c; C++) {
+          const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+          const cell = sheet[cellAddress];
+          if (cell && cell.t === 'd') {
+            cell.z = 'mm/dd/yyyy hh:mm';
+          }
+        }
+      }
+    });
+    const fileName = `${activeSheet}_${new Date().toISOString().split('T')[0]}.xlsx`;
+    XLSX.writeFile(wb, fileName, { bookSST: false, cellStyles: true });
+  };
+
 
   const downloadAllSheets = () => {
     if (Object.keys(sheets).length === 0) return;
 
     const wb = XLSX.utils.book_new();
-    
+
     sheetNames.forEach(sheetName => {
-      const ws = XLSX.utils.aoa_to_sheet(sheets[sheetName]);
+      let ws = XLSX.utils.aoa_to_sheet(sheets[sheetName], { cellDates: true });
+      
+      if (sheetName === 'Calculated Sheet') {
+        const calculatedData = sheets[sheetName];
+        const monthlyData = sheets['Monthly Breakdown'];
+        const itRequestSheet = sheets['All IT-Request'] || sheets['IT-Request'] || sheets['IT Request'];
+        
+        const detailSheetMapping = {};
+        const usedSheetNames = new Set();
+
+        const sanitizeSheetName = (name, suffix, maxLength = 31) => {
+          let cleanName = name.toString().trim();
+          if (cleanName.includes('<')) {
+            cleanName = cleanName.split('<')[0].trim();
+          }
+          cleanName = cleanName.replace(/[:\\\/\?\*\[\]]/g, '');
+          const fullName = `${cleanName}_${suffix}`;
+          return fullName.substring(0, maxLength);
+        };
+
+        let countOfIDIndex = -1;
+        let countOfITRequestIndex = -1;
+        if (calculatedData && calculatedData.length > 1) {
+          const headers = calculatedData[0];
+          countOfIDIndex = headers.findIndex(h =>
+            h && h.toString().toLowerCase().includes('count of id')
+          );
+          countOfITRequestIndex = headers.findIndex(h =>
+            h && h.toString().toLowerCase().includes('count of it request')
+          );
+        }
+
+        if (calculatedData && calculatedData.length > 1) {
+          calculatedData.slice(1).forEach((row) => {
+            const employeeName = row[0];
+            if (!employeeName) return;
+
+            detailSheetMapping[employeeName] = {};
+
+            if (monthlyData && monthlyData.length > 1) {
+              const monthlyHeaders = monthlyData[0];
+              const deliverySPOCIndex = monthlyHeaders.findIndex(h =>
+                h && h.toString().toLowerCase().includes('delivery spoc')
+              );
+              const monthIndex = monthlyHeaders.findIndex(h =>
+                h && h.toString().toLowerCase().trim() === 'month'
+              );
+              const systemIndex = monthlyHeaders.findIndex(h =>
+                h && h.toString().toLowerCase().includes('system impacted')
+              );
+
+              if (deliverySPOCIndex !== -1) {
+                const filtered = monthlyData.slice(1).filter(dataRow => {
+                  const spoc = dataRow[deliverySPOCIndex];
+                  const month = dataRow[monthIndex];
+                  const system = dataRow[systemIndex];
+
+                  const spocMatches = spoc && spoc.toString().trim() === employeeName;
+                  const monthMatches = selectedMonths.length === 0 ||
+                    selectedMonths.includes("All") ||
+                    (month && selectedMonths.includes(month.toString().trim()));
+                  const systemMatches = selectedSystems.length === 0 ||
+                    selectedSystems.includes("All") ||
+                    (system && selectedSystems.includes(system.toString().trim()));
+
+                  return spocMatches && monthMatches && systemMatches;
+                });
+
+                if (filtered.length > 0) {
+                  let sheetName = sanitizeSheetName(employeeName, 'MB');
+                  let counter = 1;
+                  let uniqueSheetName = sheetName;
+                  while (usedSheetNames.has(uniqueSheetName)) {
+                    uniqueSheetName = `${sheetName.substring(0, 28)}_${counter}`;
+                    counter++;
+                  }
+                  usedSheetNames.add(uniqueSheetName);
+
+                  const detailWs = XLSX.utils.aoa_to_sheet([monthlyHeaders, ...filtered], { cellDates: true });
+                  XLSX.utils.book_append_sheet(wb, detailWs, uniqueSheetName);
+
+                  detailSheetMapping[employeeName].mbSheet = uniqueSheetName;
+                }
+              }
+            }
+
+            if (itRequestSheet && itRequestSheet.length > 1) {
+              const itHeaders = itRequestSheet[0];
+              const assignedToIndex = itHeaders.findIndex(h =>
+                h && (h.toString().toLowerCase().includes('assignedto.username') ||
+                  h.toString().toLowerCase().includes('assigned to'))
+              );
+              const monthIndex = itHeaders.findIndex(h =>
+                h && h.toString().toLowerCase().trim() === 'month'
+              );
+
+              if (assignedToIndex !== -1 && monthIndex !== -1) {
+                let employeeNameOnly = employeeName.toString().trim();
+                if (employeeNameOnly.includes('<')) {
+                  employeeNameOnly = employeeNameOnly.split('<')[0].trim();
+                }
+
+                const filtered = itRequestSheet.slice(1).filter(dataRow => {
+                  const assignedTo = dataRow[assignedToIndex];
+                  const month = dataRow[monthIndex];
+
+                  let employeeMatches = false;
+                  if (assignedTo) {
+                    const assignedToClean = assignedTo.toString().trim();
+                    let assignedToNameOnly = assignedToClean;
+                    if (assignedToNameOnly.includes('<')) {
+                      assignedToNameOnly = assignedToNameOnly.split('<')[0].trim();
+                    }
+
+                    if (assignedToNameOnly.toLowerCase() === employeeNameOnly.toLowerCase()) {
+                      employeeMatches = true;
+                    } else {
+                      const assignedToParts = assignedToNameOnly.toLowerCase().split(/\s+/);
+                      const employeeParts = employeeNameOnly.toLowerCase().split(/\s+/);
+                      let allPartsMatch = employeeParts.every(empPart =>
+                        empPart.length > 2 && assignedToParts.some(assignedPart =>
+                          assignedPart.includes(empPart) || empPart.includes(assignedPart)
+                        )
+                      );
+                      if (allPartsMatch) {
+                        employeeMatches = true;
+                      }
+                    }
+                  }
+
+                  const monthMatches = selectedMonths.length === 0 ||
+                    selectedMonths.includes("All") ||
+                    !month ||
+                    (month && selectedMonths.some(filterMonth => {
+                      const filterMonthStr = filterMonth.toString().trim();
+                      const monthStr = month.toString().trim();
+                      if (filterMonthStr.toLowerCase() === monthStr.toLowerCase()) return true;
+                      const filterMonthName = filterMonthStr.split('-')[0];
+                      const monthName = monthStr.split('-')[0];
+                      if (filterMonthName.toLowerCase() === monthName.toLowerCase()) {
+                        const filterYear = filterMonthStr.split('-')[1];
+                        const monthYear = monthStr.split('-')[1];
+                        if (filterYear && monthYear) {
+                          return filterYear === monthYear;
+                        }
+                        return true;
+                      }
+                      return false;
+                    }));
+
+                  return employeeMatches && monthMatches;
+                });
+
+                if (filtered.length > 0) {
+                  let sheetName = sanitizeSheetName(employeeName, 'IT');
+                  let counter = 1;
+                  let uniqueSheetName = sheetName;
+                  while (usedSheetNames.has(uniqueSheetName)) {
+                    uniqueSheetName = `${sheetName.substring(0, 28)}_${counter}`;
+                    counter++;
+                  }
+                  usedSheetNames.add(uniqueSheetName);
+
+                  const detailWs = XLSX.utils.aoa_to_sheet([itHeaders, ...filtered], { cellDates: true });
+                  XLSX.utils.book_append_sheet(wb, detailWs, uniqueSheetName);
+
+                  detailSheetMapping[employeeName].itSheet = uniqueSheetName;
+                }
+              }
+            }
+          });
+        }
+
+        if (calculatedData && calculatedData.length > 1) {
+          calculatedData.slice(1).forEach((row, rowIndex) => {
+            const actualRowIndex = rowIndex + 1;
+            const employeeName = row[0];
+            const employeeMapping = detailSheetMapping[employeeName];
+
+            if (!employeeMapping) return;
+
+            if (
+              countOfIDIndex !== -1 &&
+              row[countOfIDIndex] != null &&
+              row[countOfIDIndex] !== '' &&
+              employeeMapping.mbSheet
+            ) {
+              const cellAddress = XLSX.utils.encode_cell({
+                r: actualRowIndex,
+                c: countOfIDIndex
+              });
+
+              const value = row[countOfIDIndex];
+
+              ws[cellAddress] = {
+                t: 's',
+                v: `${value} records`,
+                l: {
+                  Target: `#'${employeeMapping.mbSheet}'!A1`,
+                  Tooltip: `Open ${employeeMapping.mbSheet}`
+                },
+                f: `HYPERLINK("#'${employeeMapping.mbSheet}'!A1", "${value}")`,
+                s: {
+                  font: {
+                    color: { rgb: "0000FF" },
+                    underline: true
+                  }
+                }
+              };
+            }
+
+            if (
+              countOfITRequestIndex !== -1 &&
+              row[countOfITRequestIndex] != null &&
+              row[countOfITRequestIndex] !== '' &&
+              employeeMapping.itSheet
+            ) {
+              const cellAddress = XLSX.utils.encode_cell({
+                r: actualRowIndex,
+                c: countOfITRequestIndex
+              });
+
+              const value = row[countOfITRequestIndex];
+
+              ws[cellAddress] = {
+                t: 's',
+                v: `${value} records`,
+                l: {
+                  Target: `#'${employeeMapping.itSheet}'!A1`,
+                  Tooltip: `Open ${employeeMapping.itSheet}`
+                },
+                f: `HYPERLINK("#'${employeeMapping.itSheet}'!A1", "${value}")`,
+                s: {
+                  font: {
+                    color: { rgb: "0000FF" },
+                    underline: true
+                  }
+                }
+              };
+            }
+          });
+        }
+      }
+      
+      const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+      for (let R = range.s.r; R <= range.e.r; R++) {
+        for (let C = range.s.c; C <= range.e.c; C++) {
+          const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+          const cell = ws[cellAddress];
+          if (cell && cell.t === 'd') {
+            cell.z = 'mm/dd/yyyy hh:mm';
+          }
+        }
+      }
+      
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
     });
 
     const fileName = `All_Sheets_${new Date().toISOString().split('T')[0]}.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    
+   
+    wb.SheetNames.forEach(sheetName => {
+     
+      if (sheetName.endsWith('_MB') || sheetName.endsWith('_IT')) {
+        const sheetIndex = wb.SheetNames.indexOf(sheetName);
+        if (sheetIndex !== -1) {
+          if (!wb.Workbook) wb.Workbook = {};
+          if (!wb.Workbook.Sheets) wb.Workbook.Sheets = [];
+          wb.Workbook.Sheets[sheetIndex] = { Hidden: 1 };
+        }
+      }
+    });
+
+  
+    const vbaModule = `
+      Attribute VB_Name = "SheetManager"
+      Attribute VB_GlobalNameSpace = False
+      Attribute VB_Creatable = False
+      Option Explicit
+      
+      Private Sub Workbook_Open()
+          ' Hide all detail sheets initially (Excel only)
+          Dim ws As Worksheet
+          For Each ws In ThisWorkbook.Worksheets
+              If InStr(ws.Name, "_MB") > 0 Or InStr(ws.Name, "_IT") > 0 Then
+                  ws.Visible = xlSheetHidden
+              End If
+          Next ws
+      End Sub
+      
+      Private Sub Workbook_SheetDeactivate(ByVal Sh As Object)
+          ' Hide detail sheets when leaving them (Excel only)
+          If InStr(Sh.Name, "_MB") > 0 Or InStr(ws.Name, "_IT") > 0 Then
+              Sh.Visible = xlSheetHidden
+          End If
+      End Sub
+      
+      Private Sub Workbook_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+          ' Show target sheet when hyperlink is clicked (Excel only)
+          Dim sheetName As String
+          Dim targetSheet As Worksheet
+          
+          ' Extract sheet name from hyperlink target
+          sheetName = Mid(Target.SubAddress, 2, InStr(Target.SubAddress, "'") - 2)
+          
+          ' Only show sheets that end with _MB (Monthly Breakdown from Count of ID)
+          If Right(sheetName, 3) = "_MB" Then
+              On Error Resume Next
+              Set targetSheet = ThisWorkbook.Worksheets(sheetName)
+              If Not targetSheet Is Nothing Then
+                  targetSheet.Visible = xlSheetVisible
+                  targetSheet.Activate
+              End If
+          End If
+      End Sub
+    `;
+    
+    if (!wb.Workbook) wb.Workbook = {};
+    if (!wb.Workbook.VBA) wb.Workbook.VBA = {};
+    wb.Workbook.VBA.SheetManager = vbaModule;
+    
+    XLSX.writeFile(wb, fileName, { bookSST: false, cellStyles: true });
   };
 
   const normalizeSelectValue = (value) => {
@@ -356,7 +1024,7 @@ const FileViewer = ({
     if (activeSheet === attendanceSheetName) {
       const currentSheet = sheets[attendanceSheetName];
       if (currentSheet) {
-        const targetRowIndex = rowIndex + 1;  
+        const targetRowIndex = rowIndex + 1;
         const updatedSheet = currentSheet.map((row, idx) => {
           if (idx !== targetRowIndex) return row;
           return row.map((value, colIdx) => (colIdx === cellIndex ? nextValue : value));
@@ -386,7 +1054,7 @@ const FileViewer = ({
         }
 
         const daysPayload = {};
-       
+
         dayColumnHeaders.forEach((dayKey) => {
           if (!dirtyDayKeys.includes(dayKey)) return;
           const editable = isDayEditableForMeta(dayKey, row);
@@ -394,11 +1062,11 @@ const FileViewer = ({
           if (Object.prototype.hasOwnProperty.call(row.attendance || {}, dayKey)) {
             const value = row.attendance[dayKey];
             daysPayload[dayKey] = value === 1 || value === '1' || value === true ? 1 : 0;
-            
+
             const dayNumber = parseInt(dayKey.replace(/\D/g, ''), 10);
             if (!isNaN(dayNumber) && dayNumber >= 1 && dayNumber <= 31) {
               const year = attendanceFilters.year || new Date().getFullYear();
-              
+
             }
           }
         });
@@ -411,7 +1079,7 @@ const FileViewer = ({
           employeeId: row.employeeId,
           monthId: row.monthId,
           days: daysPayload,
-      
+
         };
       })
       .filter(Boolean);
@@ -438,15 +1106,18 @@ const FileViewer = ({
       const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
-          setAttendanceSaveAlert({ severity: 'error', message: 'Failed to save attendance data' });
+        setAttendanceSaveAlert({ severity: 'error', message: 'Failed to save attendance data' });
         throw new Error(data.error || 'Failed to save attendance data');
       }
 
       setAttendanceDirtyMap({});
       setAttendanceSaveAlert({ severity: 'success', message: 'Attendance saved successfully.' });
-      
+
+
+      setAttendanceSaveLoading(false);
+
       try {
-        await fetchAttendanceData();
+        await fetchAttendanceData(false);
       } catch (fetchError) {
         console.error('Error fetching attendance data after save:', fetchError);
       }
@@ -522,12 +1193,12 @@ const FileViewer = ({
                 size="small"
                 startIcon={<Download size={16} />}
                 onClick={downloadExcel}
-                sx={{ 
-                  color: 'white', 
+                sx={{
+                  color: 'white',
                   borderColor: 'white',
-                  '&:hover': { 
-                    borderColor: 'white', 
-                    bgcolor: 'rgba(255,255,255,0.1)' 
+                  '&:hover': {
+                    borderColor: 'white',
+                    bgcolor: 'rgba(255,255,255,0.1)'
                   }
                 }}
               >
@@ -538,12 +1209,12 @@ const FileViewer = ({
                 size="small"
                 startIcon={<Download size={16} />}
                 onClick={downloadAllSheets}
-                sx={{ 
-                  color: 'white', 
+                sx={{
+                  color: 'white',
                   borderColor: 'white',
-                  '&:hover': { 
-                    borderColor: 'white', 
-                    bgcolor: 'rgba(255,255,255,0.1)' 
+                  '&:hover': {
+                    borderColor: 'white',
+                    bgcolor: 'rgba(255,255,255,0.1)'
                   }
                 }}
               >
@@ -561,9 +1232,9 @@ const FileViewer = ({
               onChange={(e, newValue) => setActiveSheet(newValue)}
               variant="scrollable"
               scrollButtons="auto"
-              sx={{ 
-                borderBottom: 1, 
-                borderColor: 'divider', 
+              sx={{
+                borderBottom: 1,
+                borderColor: 'divider',
                 px: 2,
                 '& .MuiTab-root': {
                   textTransform: 'none',
@@ -602,7 +1273,7 @@ const FileViewer = ({
           {activeSheet === attendanceSheetName && (
             <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50' }}>
               <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-                  <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
+                <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
                   <InputLabel id="attendance-employee-label">Employee</InputLabel>
                   <Select
                     labelId="attendance-employee-label"
@@ -628,7 +1299,7 @@ const FileViewer = ({
                   </Select>
                 </FormControl>
 
-                 <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
+                <FormControl sx={{ flex: 1, minWidth: 250 }} size="small">
                   <InputLabel id="attendance-month-label">Month</InputLabel>
                   <Select
                     labelId="attendance-month-label"
@@ -677,39 +1348,38 @@ const FileViewer = ({
                     color="primary"
                     onClick={fetchAttendanceData}
                     disabled={attendanceLoading}
-                 sx={{
-    minWidth: 180,
-    color: 'white !important', 
-    '&.Mui-disabled': {
-      color: 'white',
-     
-    }
-  }}
-                    startIcon={attendanceLoading ? <CircularProgress size={18} sx={{ color: 'white' }}  /> : null}
+                    sx={{
+                      minWidth: 180,
+                      color: 'white !important',
+                      '&.Mui-disabled': {
+                        color: 'white',
+
+                      }
+                    }}
+                    startIcon={attendanceLoading ? <CircularProgress size={18} sx={{ color: 'white' }} /> : null}
                   >
                     {attendanceLoading ? 'Fetching...' : 'Fetch Attendance'}
                   </Button>
                   <Button
-                  
                     variant="outlined"
                     color="primary"
                     onClick={handleSaveAttendance}
                     disabled={attendanceSaveLoading || attendanceMetaRows.length === 0}
                     sx={{ minWidth: 180 }}
-                    startIcon={attendanceSaveLoading ? <CircularProgress size={24} sx={{ color: 'blue' }}  /> : null}
+                    startIcon={attendanceSaveLoading ? <CircularProgress size={24} sx={{ color: 'blue' }} /> : null}
                   >
                     Save Attendance
                   </Button>
                 </Box>
               </Box>
-           
+
             </Box>
           )}
-            
+
           {activeSheet && sheets[activeSheet] && (
             <TableContainer sx={{ maxHeight: 600 }}>
-              <Table stickyHeader size="small" sx={{ 
-                '& .MuiTableCell-root': { 
+              <Table stickyHeader size="small" sx={{
+                '& .MuiTableCell-root': {
                   border: '1px solid #e0e0e0',
                   padding: '12px 16px',
                   fontSize: '0.875rem',
@@ -719,10 +1389,10 @@ const FileViewer = ({
                 <TableHead>
                   <TableRow>
                     {sheets[activeSheet][0]?.map((header, index) => (
-                      <TableCell 
-                        key={index} 
-                        sx={{ 
-                          fontWeight: 600, 
+                      <TableCell
+                        key={index}
+                        sx={{
+                          fontWeight: 600,
                           bgcolor: '#f5f5f5',
                           color: '#424242',
                           fontSize: '0.875rem',
@@ -740,8 +1410,8 @@ const FileViewer = ({
                 </TableHead>
                 <TableBody>
                   {Array.isArray(sheets[activeSheet]) ? sheets[activeSheet].slice(1).map((row, rowIndex) => (
-                    <TableRow 
-                      key={rowIndex} 
+                    <TableRow
+                      key={rowIndex}
                       hover
                       sx={{
                         '&:hover': {
@@ -761,18 +1431,18 @@ const FileViewer = ({
                         const displayValue = getAttendanceDisplayValue(cell, header, meta);
                         const editableDay = isDayColumn && meta ? isDayEditableForMeta(header, meta) : false;
                         const weekendInfo = isDayColumn && meta ? isWeekendDayForMeta(header, meta) : { isWeekend: false, dayType: 'weekday' };
-                        
+
                         const getWeekendColors = (dayType) => {
                           if (dayType === 'saturday') {
                             return {
-                              bgcolor: '#fff3e0', 
-                              color: '#e65100',    
+                              bgcolor: '#fff3e0',
+                              color: '#e65100',
                               borderColor: '#ffcc80'
                             };
                           } else if (dayType === 'sunday') {
                             return {
-                              bgcolor: '#fce4ec', 
-                              color: '#c2185b',     
+                              bgcolor: '#fce4ec',
+                              color: '#c2185b',
                               borderColor: '#f8bbd9'
                             };
                           }
@@ -782,11 +1452,11 @@ const FileViewer = ({
                             borderColor: 'transparent'
                           };
                         };
-                        
+
                         const weekendColors = getWeekendColors(weekendInfo.dayType);
-                        
+
                         return (
-                          <TableCell 
+                          <TableCell
                             key={cellIndex}
                             sx={{
                               color: weekendColors.color,
@@ -802,7 +1472,7 @@ const FileViewer = ({
                                 <span>{displayValue}</span>
                                 <IconButton
                                   size="small"
-                                  onClick={() => handleOpenModal(row[0])}
+                                  onClick={() => handleOpenModal(row[0], header)}
                                   sx={{
                                     bgcolor: '#1976d2',
                                     color: 'white',
@@ -823,16 +1493,16 @@ const FileViewer = ({
                                 disabled={!editableDay}
                                 onClick={() => toggleDayValue(rowIndex, cellIndex, meta, header)}
                                 sx={{
-                                  bgcolor: weekendInfo.isWeekend ? 
-                                    (displayValue === 'True' ? weekendColors.bgcolor : 'white') : 
+                                  bgcolor: weekendInfo.isWeekend ?
+                                    (displayValue === 'True' ? weekendColors.bgcolor : 'white') :
                                     (displayValue === 'True' ? 'primary.main' : 'white'),
-                                  color: weekendInfo.isWeekend ? 
-                                    weekendColors.color : 
+                                  color: weekendInfo.isWeekend ?
+                                    weekendColors.color :
                                     (displayValue === 'True' ? 'white' : 'primary.main'),
                                   borderColor: weekendInfo.isWeekend ? weekendColors.borderColor : 'primary.main',
                                   '&:hover': {
-                                    bgcolor: weekendInfo.isWeekend ? 
-                                      weekendColors.bgcolor : 
+                                    bgcolor: weekendInfo.isWeekend ?
+                                      weekendColors.bgcolor :
                                       (displayValue === 'True' ? 'primary.dark' : 'primary.light'),
                                   },
                                   '&.Mui-disabled': {

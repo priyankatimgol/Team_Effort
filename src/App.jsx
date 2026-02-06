@@ -39,6 +39,7 @@ function App() {
   const [yearOptions, setYearOptions] = useState([]);
   const [hasAutoFetchedAttendance, setHasAutoFetchedAttendance] = useState(false);
   const [employeeMasterData, setEmployeeMasterData] = useState([]);
+
   const fetchEmployeeMasterData = async () => {
     if (employeeMasterData.length > 0) {
       return employeeMasterData;
@@ -63,6 +64,7 @@ function App() {
 
     return [];
   };
+
   const [hasRunAttendanceProcedure, setHasRunAttendanceProcedure] = useState(false);
   const [attendanceFilters, setAttendanceFilters] = useState({
     employees: ['All'],
@@ -71,7 +73,7 @@ function App() {
   });
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceError, setAttendanceError] = useState(null);
-  const [attendanceMetaVersion, setAttendanceMetaVersion] =useState(0);
+  const [attendanceMetaVersion, setAttendanceMetaVersion] = useState(0);
   const [monthlyBreakdownMonths, setMonthlyBreakdownMonths] = useState([]);
 
   const [employees, setEmployees] = useState([]);
@@ -82,6 +84,7 @@ function App() {
     const filtered = names.filter(name => name !== ATTENDANCE_SHEET_NAME);
     return [ATTENDANCE_SHEET_NAME, ...filtered];
   };
+
   const updateAttendanceSheet = (data) => {
     setAttendanceSheetData(data);
     setSheets(prev => {
@@ -153,13 +156,10 @@ function App() {
       }
     } catch (err) {
       setError(err.message);
-
     } finally {
       setLoading(false);
     }
   };
-
-
 
   const fetchMonthOptions = async () => {
     try {
@@ -202,16 +202,17 @@ function App() {
     }
   };
 
-  const fetchAttendanceData = async () => {
+  const fetchAttendanceData = async (showLoader = true) => {
     if (!attendanceFilters.year) {
       setAttendanceError('Please select a year');
       return;
     }
 
-    setAttendanceLoading(true);
+    if (showLoader) {
+      setAttendanceLoading(true);
+    }
     setAttendanceError(null);
     try {
-
       const selectedEmployees = !attendanceFilters.employees
         ? employees
         : attendanceFilters.employees.includes('All')
@@ -323,14 +324,20 @@ function App() {
         ['Attendance data error'],
         [err.message || 'Unable to fetch attendance data']
       ]);
-      //setAttendanceMetaRows([]);
       setAttendanceMetaVersion(prev => prev + 1);
     } finally {
-      setAttendanceLoading(false);
+      if (showLoader) {
+        setAttendanceLoading(false);
+      }
     }
   };
 
-  const handleOpenModal = (employeeName) => {
+  const handleOpenModal = (employeeName, columnHeader = null) => {
+    if (columnHeader && columnHeader.toString().toLowerCase().includes('it request')) {
+      handleITRequestModal(employeeName, columnHeader);
+      return;
+    }
+
     const monthlyData = sheets['Monthly Breakdown'];
     if (!monthlyData) return;
 
@@ -362,6 +369,74 @@ function App() {
         selectedSystems.includes(row[systemIndex]);
 
       return empMatch && monthMatch && systemMatch;
+    });
+
+    setModalEmployee(employeeName);
+    setEmployeeDetails([headers, ...filtered]);
+    setOpenModal(true);
+  };
+
+  const handleITRequestModal = (employeeName, columnHeader) => {
+    const itRequestSheet = sheets['All IT-Request'] || sheets['IT-Request'] || sheets['IT Request'];
+    if (!itRequestSheet) return;
+
+    const headers = itRequestSheet[0];
+
+    const assignedToIndex = headers.findIndex(h =>
+      h && (h.toString().toLowerCase().includes('assignedto.username') ||
+        h.toString().toLowerCase().includes('assigned to'))
+    );
+
+    const monthIndex = headers.findIndex(h =>
+      h && h.toString().toLowerCase().trim() === 'month'
+    );
+
+    if (assignedToIndex === -1 || monthIndex === -1) return;
+
+    const filtered = itRequestSheet.slice(1).filter(row => {
+      const assignedTo = row[assignedToIndex];
+      const month = row[monthIndex];
+
+      let employeeMatches = false;
+      if (assignedTo) {
+        const assignedToClean = assignedTo.toString().trim();
+        const employeeClean = employeeName.toString().trim();
+
+        if (assignedToClean === employeeClean) {
+          employeeMatches = true;
+        }
+        else if (employeeClean.includes('<') && employeeClean.includes('>')) {
+          const employeeNamePart = employeeClean.split('<')[0].trim();
+          if (assignedToClean === employeeNamePart ||
+            assignedToClean.includes(employeeNamePart) ||
+            employeeNamePart.includes(assignedToClean)) {
+            employeeMatches = true;
+          }
+        }
+        else {
+          const assignedToParts = assignedToClean.toLowerCase().split(' ');
+          const employeeParts = employeeClean.toLowerCase().split(' ');
+
+          for (const assignedPart of assignedToParts) {
+            if (assignedPart.length > 2) {
+              for (const employeePart of employeeParts) {
+                if (employeePart.length > 2 &&
+                  (assignedPart.includes(employeePart) || employeePart.includes(assignedPart))) {
+                  employeeMatches = true;
+                  break;
+                }
+              }
+            }
+            if (employeeMatches) break;
+          }
+        }
+      }
+
+      const monthMatches = selectedMonths.length === 0 ||
+        selectedMonths.includes("All") ||
+        (month && selectedMonths.includes(month.toString().trim()));
+
+      return employeeMatches && monthMatches;
     });
 
     setModalEmployee(employeeName);
@@ -402,10 +477,8 @@ function App() {
     const current = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
 
     while (current <= end) {
-      const day = current.getDay();
-      if (day !== 0 && day !== 6) {
-        count++;
-      }
+      // Count all days including Saturday and Sunday
+      count++;
       current.setDate(current.getDate() + 1);
     }
 
@@ -520,11 +593,14 @@ function App() {
 
     return resultData;
   };
+
   const extractUniqueMonths = (monthlyData) => {
     if (!monthlyData || monthlyData.length < 2) return [];
 
     const headers = monthlyData[0];
+
     const monthIndex = headers.findIndex(h => h && h.toString().toLowerCase().trim() === 'month');
+
 
     if (monthIndex === -1) return [];
 
@@ -536,7 +612,8 @@ function App() {
       }
     }
 
-    return Array.from(monthsSet).sort();
+    const result = Array.from(monthsSet).sort();
+    return result;
   };
 
   const extractUniqueSystems = (monthlyData) => {
@@ -614,6 +691,136 @@ function App() {
     return { count, sumNovHLE };
   };
 
+  const getITRequestData = (sheetsToUse, employee, filterMonths = [], returnType = 'count') => {
+    const itRequestSheet = sheetsToUse['All IT-Request'] || sheetsToUse['IT-Request'] || sheetsToUse['IT Request'];
+
+    if (!itRequestSheet || itRequestSheet.length < 2) {
+      return returnType === 'efforts' ? 0 : 0;
+    }
+
+    const headers = itRequestSheet[0];
+
+    const assignedToIndex = headers.findIndex(h =>
+      h && (h.toString().toLowerCase().includes('assignedto.username') ||
+        h.toString().toLowerCase().includes('assigned to'))
+    );
+
+    const monthIndex = headers.findIndex(h =>
+      h && h.toString().toLowerCase().trim() === 'month'
+    );
+
+    const spentHoursIndex = headers.findIndex(h =>
+      h && (h.toString().toLowerCase().includes('spent hours') ||
+        h.toString().toLowerCase().includes('hours') ||
+        h.toString().toLowerCase().includes('effort'))
+    );
+
+    const workItemIdIndex = headers.findIndex(h =>
+      h && (h.toString().toLowerCase().includes('workitemid') ||
+        h.toString().toLowerCase().includes('work item') ||
+        h.toString().toLowerCase().includes('id'))
+    );
+
+    if (returnType === 'efforts' && (assignedToIndex === -1 || monthIndex === -1 || spentHoursIndex === -1)) {
+      return 0;
+    }
+
+    if (returnType === 'count' && (assignedToIndex === -1 || monthIndex === -1)) {
+      return 0;
+    }
+
+    let employeeNameOnly = employee.toString().trim();
+    if (employeeNameOnly.includes('<')) {
+      employeeNameOnly = employeeNameOnly.split('<')[0].trim();
+    }
+
+    let totalHours = 0;
+    let count = 0;
+
+    for (let i = 1; i < itRequestSheet.length; i++) {
+      const row = itRequestSheet[i];
+      const assignedTo = row[assignedToIndex];
+      const month = row[monthIndex];
+      const spentHours = returnType === 'efforts' ? row[spentHoursIndex] : null;
+      const workItemId = returnType === 'count' && workItemIdIndex !== -1 ? row[workItemIdIndex] : null;
+
+      let employeeMatches = false;
+      if (assignedTo) {
+        const assignedToClean = assignedTo.toString().trim();
+
+        let assignedToNameOnly = assignedToClean;
+        if (assignedToNameOnly.includes('<')) {
+          assignedToNameOnly = assignedToNameOnly.split('<')[0].trim();
+        }
+
+        if (assignedToNameOnly.toLowerCase() === employeeNameOnly.toLowerCase()) {
+          employeeMatches = true;
+        }
+        else {
+          const assignedToParts = assignedToNameOnly.toLowerCase().split(/\s+/);
+          const employeeParts = employeeNameOnly.toLowerCase().split(/\s+/);
+
+
+          let allPartsMatch = employeeParts.every(empPart =>
+            empPart.length > 2 && assignedToParts.some(assignedPart =>
+              assignedPart.includes(empPart) || empPart.includes(assignedPart)
+            )
+          );
+
+          if (allPartsMatch) {
+            employeeMatches = true;
+          }
+        }
+      }
+
+      const monthMatches = filterMonths.length === 0 ||
+        filterMonths.includes("All") ||
+        !month ||
+        (filterMonths.includes("All") && month) ||
+        (month && filterMonths.some(filterMonth => {
+          const filterMonthStr = filterMonth.toString().trim();
+          const monthStr = month.toString().trim();
+
+          if (filterMonthStr.toLowerCase() === monthStr.toLowerCase()) return true;
+
+          if (filterMonthStr.includes('-') && monthStr.includes('-')) {
+            return filterMonthStr.toLowerCase() === monthStr.toLowerCase();
+          }
+
+          const filterMonthName = filterMonthStr.split('-')[0];
+          const monthName = monthStr.split('-')[0];
+          if (filterMonthName.toLowerCase() === monthName.toLowerCase()) {
+
+            const filterYear = filterMonthStr.split('-')[1];
+            const monthYear = monthStr.split('-')[1];
+            if (filterYear && monthYear) {
+              return filterYear === monthYear;
+            }
+            return true;
+          }
+
+          return false;
+        }));
+
+      if (employeeMatches && monthMatches) {
+        if (returnType === 'efforts' && spentHours) {
+          const hours = parseFloat(spentHours);
+          if (!isNaN(hours)) {
+            totalHours += hours;
+          }
+        } else if (returnType === 'count') {
+          const hasWorkItemId = workItemId && workItemId.toString().trim() !== '';
+          if (hasWorkItemId) {
+            count++;
+          }
+        }
+      }
+    }
+
+    return returnType === 'efforts' ? totalHours : count;
+  };
+
+
   const fetchAttendanceSummary = async (employees, months, years, yearMonthPairs) => {
     try {
       let employeeIds = [];
@@ -671,8 +878,9 @@ function App() {
     }
   };
 
-  const calculateData = async (monthlyData, filterSystems = [], filterMonths = [], filterEmployee = 'All', passedMonthlyBreakdownMonths = null) => {
-    const calculatedData = [['Employee', 'Working Days', 'Leaves', 'Actual Working Days', 'Month HLE delivered', 'Extra Efforts(Days)', 'Efforts(in %)', 'Count of ID']];
+  const calculateData = async (monthlyData, filterSystems = [], filterMonths = [], filterEmployee = 'All', uniqueMonthlyMonths, sheetsDataOverride = null) => {
+    const calculatedData = [['Employee', 'Working Days', 'Leaves', 'Expected Working Days', 'Dev HLE delivered', 'Extra Efforts(Days)', 'Dev Extra Efforts(%)', 'Count of ID', 'Count OF IT request', 'Actual IT request Efforts', 'Support HLE deliverd','Total efforts delivered','Combine Extra Efforts(%)']];
+
     let employeesToUse = employees;
     if (employees.length === 0 && monthlyData && monthlyData.length > 1) {
       employeesToUse = [...new Set(monthlyData.slice(1).map(row => row[0]).filter(emp => emp && emp.trim()))];
@@ -682,12 +890,12 @@ function App() {
       ? employeesToUse
       : employeesToUse.filter(emp => emp === filterEmployee);
 
-    let selectedMonths = [];
+    let selectedMonths1 = [];
     let yearsToProcess = [];
-    let yearMonthPairs = []; 
+    let yearMonthPairs = [];
 
     if (filterMonths.includes("All") || filterMonths.length === 0) {
-      selectedMonths = monthOptions.map(m => m.MonthID);
+      selectedMonths1 = monthOptions.map(m => m.MonthID);
       yearsToProcess = attendanceFilters.year ? [attendanceFilters.year] : [];
     } else {
       const monthMap = {
@@ -701,13 +909,13 @@ function App() {
           const monthNumber = monthMap[monthName];
 
           if (monthNumber) {
-            selectedMonths.push(monthNumber);
+            selectedMonths1.push(monthNumber);
             yearsToProcess.push(year);
             yearMonthPairs.push({ year, month: monthNumber });
           }
         } else {
           const monthNumber = parseInt(monthYear);
-          selectedMonths.push(monthNumber);
+          selectedMonths1.push(monthNumber);
           const year = attendanceFilters.year || new Date().getFullYear().toString();
           yearsToProcess.push(year);
           yearMonthPairs.push({ year, month: monthNumber });
@@ -715,16 +923,17 @@ function App() {
       });
 
       yearsToProcess = [...new Set(yearsToProcess)];
-      selectedMonths = [...new Set(selectedMonths)];
+      selectedMonths1 = [...new Set(selectedMonths)];
     }
-    const monthsToSend = filterMonths.includes("All") || filterMonths.length === 0
-      ? (passedMonthlyBreakdownMonths && passedMonthlyBreakdownMonths.length > 0 ? passedMonthlyBreakdownMonths : (monthlyBreakdownMonths.length > 0 ? monthlyBreakdownMonths : availableMonths)) 
-      : filterMonths; 
 
+
+    const monthsToSend = selectedMonths[0].includes("All")
+      ? uniqueMonthlyMonths
+      : filterMonths;
     const attendanceSummary = await fetchAttendanceSummary(employeesToProcess, monthsToSend, yearsToProcess, yearMonthPairs);
-
-
     const allEmployeesData = await fetchEmployeeMasterData();
+
+    const sheetsToUse = sheetsDataOverride || sheets;
 
     employeesToProcess.forEach(employee => {
       const result = countInMonthlySheet(monthlyData, employee, filterSystems, filterMonths);
@@ -757,27 +966,36 @@ function App() {
           return summaryEmpId === employeeId;
         });
 
-
         if (employeeSummary) {
           workingDays = employeeSummary.working_days || 0;
           leaves = employeeSummary.leaves || 0;
           actualWorkingDays = employeeSummary.actual_working_days || 0;
-           } else {
+        } else {
           console.log(`No attendance summary found for employee: ${employee} (ID: ${employeeId})`);
         }
       } else {
         console.log(`Could not find employee ID for: ${employee}`);
       }
 
+
+      const itRequestCount = getITRequestData(sheetsToUse, employee, monthsToSend, 'count');
+
+      const itRequestEfforts = getITRequestData(sheetsToUse, employee, monthsToSend, 'efforts');
+
       calculatedData.push([
         employee,
         workingDays,
         leaves,
-        actualWorkingDays,
-        result.sumNovHLE.toFixed(2),
-        Math.round(result.sumNovHLE - actualWorkingDays),
-        actualWorkingDays > 0 ? ((result.sumNovHLE - actualWorkingDays) / actualWorkingDays * 100).toFixed(2) : '0.00',
-        result.count
+        actualWorkingDays, //Expected Working Days
+        result.sumNovHLE.toFixed(2), //Dev HLE delivered
+        Math.round(result.sumNovHLE - actualWorkingDays),  //Extra Efforts(Days)
+        actualWorkingDays > 0 ? ((result.sumNovHLE - actualWorkingDays) / result.sumNovHLE * 100).toFixed(2) : '0.00', //Dev Extra Efforts(%)
+        result.count, //Count of ID
+        itRequestCount, //Count OF IT request
+        Math.ceil(itRequestEfforts), //Actual IT request Efforts
+        (result.sumNovHLE + itRequestEfforts).toFixed(2), //Support HLE deliverd
+        result.sumNovHLE + (result.sumNovHLE + itRequestEfforts), //Total efforts delivered
+       (( result.sumNovHLE + (result.sumNovHLE + itRequestEfforts))-actualWorkingDays )/actualWorkingDays //Combine Extra Efforts(%)
       ]);
     });
 
@@ -916,11 +1134,11 @@ function App() {
         const months = extractUniqueMonths(monthlyData);
         setAvailableMonths(months);
 
-
         const systems = extractUniqueSystems(monthlyData);
         setAvailableSystems(systems);
 
-        const calculatedData = await calculateData(monthlyData, [], [], 'All', uniqueMonthlyMonths);
+
+        const calculatedData = await calculateData(monthlyData, [], [], 'All', uniqueMonthlyMonths, sheetsData);
         sheetsData['Calculated Sheet'] = calculatedData;
 
         setAttendanceFilters(prev => ({
@@ -955,6 +1173,7 @@ function App() {
           months: ['All'],
           year: prev.year || (yearOptions[0] ? String(yearOptions[0].YearId) : '')
         }));
+
         setTimeout(async () => {
           try {
             await fetchAttendanceData();
@@ -963,7 +1182,7 @@ function App() {
           }
         }, 50);
       } catch (error) {
-        alert('Error reading Excel file. Please ensure it is a valid Excel file.');
+        console.error('Error reading Excel file:', error);
       }
     };
 
@@ -1011,13 +1230,10 @@ function App() {
     setAvailableMonths([]);
     setAvailableSystems([]);
     setAttendanceSheetData(placeholder);
-    // setAttendanceMetaRows([]);
     setAttendanceMetaVersion(prev => prev + 1);
     setAttendanceFilters({ employees: ['All'], months: ['All'], year: '' });
     setAttendanceError(null);
   };
-
- 
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'grey.50', py: 4 }}>
@@ -1069,6 +1285,7 @@ function App() {
           attendanceMetaVersion={attendanceMetaVersion}
           updateAttendanceSheet={updateAttendanceSheet}
           apiBaseUrl={API_BASE_URL}
+          extractUniqueMonths={extractUniqueMonths}
         />
 
         {openModal &&
