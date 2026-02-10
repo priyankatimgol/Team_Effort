@@ -994,8 +994,8 @@ function App() {
         itRequestCount, //Count OF IT request
         Math.ceil(itRequestEfforts), //Actual IT request Efforts
         (result.sumNovHLE + itRequestEfforts).toFixed(2), //Support HLE deliverd
-        result.sumNovHLE + (result.sumNovHLE + itRequestEfforts), //Total efforts delivered
-       (( result.sumNovHLE + (result.sumNovHLE + itRequestEfforts))-actualWorkingDays )/actualWorkingDays //Combine Extra Efforts(%)
+        (result.sumNovHLE + (result.sumNovHLE + itRequestEfforts)).toFixed(2), //Total efforts delivered
+       (((( result.sumNovHLE + (result.sumNovHLE + itRequestEfforts))-actualWorkingDays )/actualWorkingDays)*100 ).toFixed(2)//Combine Extra Efforts(%)
       ]);
     });
 
@@ -1247,7 +1247,7 @@ function App() {
           </Typography>
         </Box>
         <FileViewer
-          key={`${activeSheet}-${attendanceMetaVersion}-${file?.name || 'no-file'}`}
+          key={`${attendanceMetaVersion}-${file?.name || 'no-file'}`}
           file={file}
           sheets={sheets}
           sheetNames={sheetNames}
